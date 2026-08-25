@@ -11,6 +11,7 @@ import {
   SNAPSHOT_TO_ONE,
   HISTORY_RELATIONS,
   REFERENCE_RELATIONS,
+  INBOUND_RELATIONS,
   RELATION_MODEL,
   SNAPSHOT_RELATIONS,
   SESSION_IDLE_MINUTES,
@@ -160,6 +161,8 @@ describe('the snapshot cannot silently fall behind the schema', () => {
       ...SNAPSHOT_TO_ONE,
       ...HISTORY_RELATIONS,
       ...REFERENCE_RELATIONS,
+      // OFF.1 — a fifth kind: rows on OTHER pages pointing AT this one.
+      ...INBOUND_RELATIONS,
     ] as string[];
     assert.equal(new Set(declared).size, declared.length, 'a relation is classified twice');
 
@@ -171,7 +174,7 @@ describe('the snapshot cannot silently fall behind the schema', () => {
       [],
       'LandingPage grew a relation nobody decided about. Add it to SNAPSHOT_TO_MANY / ' +
         'SNAPSHOT_TO_ONE if a version should carry it, or to HISTORY_RELATIONS / ' +
-        'REFERENCE_RELATIONS if it must not — see versions.ts.',
+        'REFERENCE_RELATIONS / INBOUND_RELATIONS if it must not — see versions.ts.',
     );
 
     const stale = declared.filter((name) => !actual.includes(name));

@@ -63,6 +63,10 @@ export const SNAPSHOT_TO_MANY = [
   "reviews",
   "faqs",
   "deliveryPrices",
+  // OFF.1 — an offer is part of what the page IS, like a benefit or an FAQ:
+  // the merchant configured it, a version should carry it, and a restore
+  // should put it back.
+  "offers",
 ] as const;
 
 /** Owned content, one row. Same treatment, singular. */
@@ -94,6 +98,22 @@ export const HISTORY_RELATIONS = [
  */
 export const REFERENCE_RELATIONS = ["category", "theme", "brand"] as const;
 
+/**
+ * OFF.1 — rows on OTHER pages that point AT this one.
+ *
+ * A fifth category, added rather than forced into one of the four, because it
+ * is genuinely none of them: `offeredBy` is not this page's content (another
+ * page's merchant configured it), not something that HAPPENED to this page,
+ * and not a reference this page holds — there is no scalar foreign key here
+ * for the scalar sweep to capture.
+ *
+ * Never snapshotted and never restored, for the reason that decides all of
+ * these: restoring this page must not reach into another page and change what
+ * it sells. If that other page's offer now points at something this version
+ * no longer describes, that is the other page's problem to fix, on the other
+ * page.
+ */
+export const INBOUND_RELATIONS = ["offeredBy"] as const;
 
 /** Prisma client accessor for each snapshotted relation. */
 export const RELATION_MODEL: Readonly<Record<string, string>> = {
@@ -103,6 +123,7 @@ export const RELATION_MODEL: Readonly<Record<string, string>> = {
   reviews: "landingReview",
   faqs: "landingFAQ",
   deliveryPrices: "landingDeliveryPrice",
+  offers: "landingOffer",
   setting: "landingSetting",
 };
 
@@ -118,6 +139,7 @@ export const PAGE_SNAPSHOT_INCLUDE = {
   reviews: { orderBy: { displayOrder: "asc" } },
   faqs: { orderBy: { displayOrder: "asc" } },
   deliveryPrices: { orderBy: { wilayaId: "asc" } },
+  offers: { orderBy: { displayOrder: "asc" } },
   setting: true,
 } as const;
 

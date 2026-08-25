@@ -13,6 +13,8 @@ import { hasErp, fulfilmentFromSale } from "@/lib/erp/from-sale";
 // VAR.2 — the inventory toggle's server-side half.
 import { variantLevelsFor, refuseIfOutOfStock } from "@/lib/erp/inventory-gate";
 import { ownPriceOption } from "@/lib/landing/variant-price";
+// OFF.1 — accepted offers, priced server-side.
+import { priceAcceptedOffers } from "@/lib/landing/offers";
 // SEC.11 — the same folding the ERP applies, so "0555 12 34 56" and
 // "0555123456" are one customer to the idempotency guard too.
 import { normalizePhone } from "@/lib/erp/phone";
@@ -187,6 +189,9 @@ export async function POST(
         include: {
           setting: true,
           variants: { orderBy: { displayOrder: "asc" } },
+          // OFF.1 — the page's own offers, so an accepted one is priced from
+          // the tenant's row rather than from anything the client sent.
+          offers: { orderBy: { displayOrder: "asc" } },
         },
       });
       // Unpublished, or another tenant's: the same answer either way.
@@ -335,8 +340,23 @@ export async function POST(
          charged nothing. One resolver, one answer — D-LB.20.1. */
       const shipping = new Prisma.Decimal(shippingPrice);
 
+      /* OFF.1 — the accepted offers, priced from the tenant's own rows.
+       *
+       * Added to the total ONCE, not per unit: an offer is a thing bought
+       * alongside the order, not a surcharge on each item of it. Buying three
+       * of the product and accepting one gift means one gift.
+       *
+       * An offer that has been switched off, or belongs to another page, or is
+       * not shown on the form, is silently dropped rather than refused — see
+       * `priceAcceptedOffers`. Losing a real sale because the merchant edited
+       * their offers while a customer had the page open would protect nothing.
+       */
+      const accepted = priceAcceptedOffers(page.offers ?? [], input.acceptedOfferIds ?? []);
 
-      const total = unitPrice.times(input.quantity).plus(shipping);
+      const total = unitPrice
+        .times(input.quantity)
+        .plus(accepted.total)
+        .plus(shipping);
 
       const order = await (db as any).salesOrder.create({
         data: {
@@ -352,6 +372,10 @@ export async function POST(
           notes: input.notes ?? null,
           quantity: input.quantity,
           variants: chosen.map((v: any) => ({ name: v.name, value: v.value })),
+          // OFF.1 — what was accepted, snapshotted like every other
+          // commercial fact here. `[]` when nothing was, which is what every
+          // order that predates offers also says.
+          offerLines: accepted.lines as never,
           productPrice: unitPrice,
           shippingPrice: shipping,
           totalPrice: total,
@@ -461,6 +485,10 @@ export async function POST(
           // what INV.2's label needs — so the name is stable without widening
           // a permanent commercial record.
           variants: chosen.map((v: any) => ({ name: v.name, value: v.value })),
+          // OFF.1 — what was accepted, snapshotted like every other
+          // commercial fact here. `[]` when nothing was, which is what every
+          // order that predates offers also says.
+          offerLines: accepted.lines as never,
         },
           promoteDraftFulfilmentId,
           abuse.reason ? { reason: abuse.reason, flaggedAt: new Date() } : null,

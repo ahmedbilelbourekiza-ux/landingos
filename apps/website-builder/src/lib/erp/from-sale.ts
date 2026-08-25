@@ -85,6 +85,17 @@ export interface SaleSnapshot {
   readonly shippingMethod: string;
   readonly productTitle: string;
   readonly variants: unknown;
+  /* OFF.1 — the offers this customer accepted, already priced and snapshotted
+   * by the checkout. The SAME_ORDER ones become extra line items on this
+   * fulfilment record; the OWN_ORDER ones do not, by the merchant's per-offer
+   * choice. Optional so every caller that predates offers is unchanged. */
+  readonly offerLines?: readonly {
+    offerId: string;
+    title: string;
+    price: string;
+    quantity: number;
+    fulfilment: string;
+  }[];
 }
 
 /**
@@ -195,6 +206,17 @@ export async function fulfilmentFromSale(
     price: sale.totalPrice,
     subtotal: sale.productPrice.times(sale.quantity),
     shippingCost: sale.shippingPrice,
+    /* OFF.1 — the product, then whatever rode along in the SAME parcel.
+     *
+     * `FulfillmentOrder.lineItems` has always been a Json array; until now it
+     * held exactly one entry because a `SalesOrder` is one product. An
+     * accepted `SAME_ORDER` offer is a second thing in the same box, with one
+     * delivery fee and one call to confirm — so it belongs here, and the
+     * call-centre sees it on the order it is already working.
+     *
+     * `OWN_ORDER` offers are deliberately ABSENT: the merchant chose for them
+     * to become their own order, with their own reference and their own
+     * counters, and putting them here as well would ship them twice. */
     lineItems: [
       {
         title: sale.productTitle,
@@ -202,6 +224,17 @@ export async function fulfilmentFromSale(
         price: sale.productPrice.toString(),
         variants: sale.variants,
       },
+      ...(sale.offerLines ?? [])
+        .filter((line) => line.fulfilment === "SAME_ORDER")
+        .map((line) => ({
+          title: line.title,
+          quantity: line.quantity,
+          price: line.price,
+          variants: [],
+          // Marked, so a screen or an export can tell an extra from the
+          // product the customer actually came for.
+          offerId: line.offerId,
+        })),
     ] as never,
     deliveryMethod: sale.shippingMethod,
     note: sale.notes ?? "",

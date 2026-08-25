@@ -40,6 +40,33 @@ enum ShippingMethod {
   DESK
 }
 
+/* OFF.1 — what an offer IS, and when the customer meets it. */
+enum LandingOfferKind {
+  /** A better or additional product, offered alongside. */
+  UPSELL
+  /** A cheaper alternative, offered when the first is declined. */
+  DOWNSELL
+  /** Several things sold together at one price. */
+  BUNDLE
+}
+
+enum LandingOfferTrigger {
+  /** Shown with the order form, accepted before submitting. */
+  ON_FORM
+  /** Shown after the order is placed. Post-purchase — OFF.2, not built yet. */
+  AFTER_ORDER
+  /** Shown when another offer is declined. The downsell's natural home. */
+  ON_DECLINE
+}
+
+/** Where an accepted offer lands. Per offer, by the merchant's decision. */
+enum LandingOfferFulfilment {
+  /** One parcel, one delivery fee, one call. */
+  SAME_ORDER
+  /** Its own order, its own reference, its own counters. */
+  OWN_ORDER
+}
+
 enum SalesOrderStatus {
   NEW
   CONFIRMED
@@ -122,6 +149,12 @@ model LandingPage {
   // LB.14b — the way back. Cascade, like every other thing that is ABOUT a
   // page: history of a page that no longer exists is history of nothing.
   versions       LandingPageVersion[]
+  /* OFF.1 — the offers shown ON this page, and the offers that POINT AT it.
+   * Two relations because they are two different questions and Prisma needs
+   * both named; the second is what makes "is this product offered anywhere"
+   * answerable. */
+  offers         LandingOffer[] @relation("OfferHost")
+  offeredBy      LandingOffer[] @relation("OfferTarget")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -482,6 +515,94 @@ model LandingDeliveryPrice {
 
 // -----------------------------------------------------------------------------
 
+/* OFF.1 — an upsell, a downsell or a bundle offered ON a landing page.
+ *
+ * DECOUPLED FROM VARIANTS, which is the point the merchant made explicitly. A
+ * variant is a CHOICE WITHIN one product ("which size") and it is priced by
+ * `LandingVariant.extraPrice`; an offer is a DIFFERENT product put in front of
+ * the customer. Modelling the second as the first is how "buy two get one" ends
+ * up as a size called "2+1" that the warehouse cannot pick and the ledger
+ * cannot cost.
+ *
+ * WHY IT IS ONE TABLE FOR THREE THINGS. An upsell, a downsell and a bundle
+ * differ in exactly one respect — WHEN they are shown — and agree on everything
+ * else: a target, a price rule, and what fulfilment should do with them. `kind`
+ * plus `trigger` says it in two columns; three tables would say it three times
+ * and drift twice. A downsell in particular is not a separate mechanism at all,
+ * it is the offer whose trigger is "they said no".
+ *
+ * THE FULFILMENT CHOICE IS PER OFFER (the product owner's decision, 24 Aug,
+ * against a platform-wide default). Both answers are genuinely right for
+ * different offers, which is why neither could be picked for everyone:
+ *
+ *   SAME_ORDER   one parcel, one delivery fee, one call to confirm. Right for
+ *                an accessory going in the same box.
+ *   OWN_ORDER    its own order, its own reference, its own delivery. Right
+ *                when the second product ships from a different supplier, and
+ *                right whenever the merchant wants each product's lifetime
+ *                counters to move independently — a line inside another order
+ *                cannot do that.
+ *
+ * TARGETS ARE A PAGE OR A LINE OF TEXT. Pointing at another `LandingPage` is
+ * the good case: it carries a real price, a real photograph and (once sent) a
+ * real catalogue row, so the ERP can count it. `targetTitle` covers the offer
+ * whose product has no page of its own — a gift, a warranty — and it is
+ * deliberately inert: it can be sold and shipped, and it moves no stock,
+ * because there is nothing to move it against.
+ */
+model LandingOffer {
+  id       String @id @default(cuid())
+  tenantId String
+
+  /* The page this is offered ON. Cascade, like everything else that is ABOUT
+   * a page: an offer belonging to a page that no longer exists is an offer
+   * for nothing. */
+  landingPageId String
+  landingPage   LandingPage @relation("OfferHost", fields: [landingPageId], references: [id], onDelete: Cascade)
+
+  kind    LandingOfferKind
+  trigger LandingOfferTrigger @default(ON_FORM)
+
+  /* What is being offered. SetNull, not Cascade, on LB.34's rule: a page can
+   * be reached from here, so nothing here may delete one. An offer whose
+   * target has gone falls back to its stored title and stops being
+   * purchasable — the read path checks. */
+  targetPageId String?
+  targetPage   LandingPage? @relation("OfferTarget", fields: [targetPageId], references: [id], onDelete: SetNull)
+
+  /* The name the customer reads. Required even with a target page, because it
+   * is a SNAPSHOT: renaming a product should not silently rewrite an offer a
+   * customer already saw, and an offer often words its target differently
+   * ("add a spare strap" rather than the page's own title). */
+  targetTitle String
+
+  headline    String?
+  description String?
+  image       String?
+
+  /* The price of THIS offer, in the tenant's currency. Absolute, never a
+   * discount percentage off something else: the storefront must be able to
+   * show one number that is what the customer pays, and every money column in
+   * this platform is Decimal (M-06) rather than a float that drifts. */
+  price Decimal
+
+  /* Struck-through beside the price, when the merchant wants to show a saving.
+   * Presentational only; nothing computes from it. */
+  compareAtPrice Decimal?
+
+  /** Where the accepted offer goes — see the header. */
+  fulfilment LandingOfferFulfilment @default(SAME_ORDER)
+
+  isActive     Boolean @default(true)
+  displayOrder Int     @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // The storefront read: this page's active offers, in the merchant's order.
+  @@index([tenantId, landingPageId, displayOrder])
+}
+
 // The builder's Order, renamed. It is the IMMUTABLE commercial event: what the
 // customer bought, at what price, to which address, frozen at submission.
 // Every field is a snapshot and prices are never recalculated.
@@ -507,6 +628,25 @@ model SalesOrder {
   // Json rather than an encoded string now that the database supports it.
   variants Json @default("[]")
 
+  /* OFF.1 — the offers this customer accepted, snapshotted.
+   *
+   * ALONGSIDE the single-product columns above, never replacing them. This
+   * model's header calls it "the IMMUTABLE commercial event", and every
+   * existing row, report and reader treats `landingPageId` + `productPrice` as
+   * the sale. Turning that into a line-items array would rewrite the meaning
+   * of every order ever taken to add a feature to new ones — so the primary
+   * line stays exactly where it is and accepted offers are ADDITIONAL lines.
+   *
+   * `[{offerId, title, price, quantity, fulfilment}]`, priced server-side from
+   * the offer row like everything else here: the body says what was accepted,
+   * never what it costs. Empty for every order that predates OFF.1 and for
+   * every page selling no offers, which is the same "nothing extra" either
+   * way.
+   *
+   * `totalPrice` INCLUDES these. A total that did not would be a number no
+   * screen could use.
+   */
+  offerLines Json @default("[]")
 
   productPrice   Decimal // unit price including variant extras
   shippingPrice  Decimal // for the selected wilaya

@@ -55,6 +55,11 @@ export const CheckoutBody = z.object({
   shippingMethod: z.enum(["HOME", "DESK"]).default("HOME"),
   /** Chosen option ids. What they COST is looked up, never sent. */
   variantIds: z.array(z.string()).max(20).default([]),
+  /* OFF.1 — which offers this customer accepted, by id. IDS ONLY, exactly like
+   * `variantIds` above and for the same reason: the body says what was chosen,
+   * never what it costs. Every figure is recomputed from the tenant's own
+   * offer rows, so a forged price buys nothing. */
+  acceptedOfferIds: z.array(z.string()).max(20).default([]),
   /**
    * The visitor's abandoned-checkout token, when one exists. Lets the server
    * mark the draft converted so a customer who bought stops being chased as a
