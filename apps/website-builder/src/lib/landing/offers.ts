@@ -101,8 +101,48 @@ export function priceAcceptedOffers(
  * OFF.1's second half). Splitting the list here rather than at the call site
  * keeps the meaning of the enum in one place.
  */
-export const sameParcelLines = (lines: readonly OfferLine[]): OfferLine[] =>
-  lines.filter((line) => line.fulfilment === "SAME_ORDER");
+export const sameParcelLines = <T extends Pick<OfferLine, "fulfilment">>(
+  lines: readonly T[],
+): T[] => lines.filter((line) => line.fulfilment === "SAME_ORDER");
 
-export const ownOrderLines = (lines: readonly OfferLine[]): OfferLine[] =>
-  lines.filter((line) => line.fulfilment === "OWN_ORDER");
+export const ownOrderLines = <T extends Pick<OfferLine, "fulfilment">>(
+  lines: readonly T[],
+): T[] => lines.filter((line) => line.fulfilment === "OWN_ORDER");
+
+/**
+ * What the OWN_ORDER lines are worth — the amount that is COLLECTED ON THEIR
+ * OWN PARCEL, not on the customer's main one.
+ *
+ * The sale's `totalPrice` includes every accepted offer (the commercial event:
+ * what the customer agreed to pay across all deliveries), but cash on delivery
+ * is collected per parcel, and a courier must never ask for money for a thing
+ * that is not in the box they are handing over. So the fulfilment side splits
+ * the same total the checkout computed: the main order's `price` is the total
+ * MINUS this, and each own-order fulfilment carries its own line's worth.
+ * The two sides always sum back to `SalesOrder.totalPrice` — Decimal, like
+ * every figure that ends up on a bill.
+ */
+export const ownOrderTotal = (
+  lines: readonly Pick<OfferLine, "fulfilment" | "price" | "quantity">[],
+): Prisma.Decimal =>
+  ownOrderLines(lines).reduce(
+    (sum, line) => sum.plus(new Prisma.Decimal(line.price).times(line.quantity)),
+    new Prisma.Decimal(0),
+  );
+
+/**
+ * The mirror: what the SAME_ORDER lines add to the MAIN parcel's goods.
+ *
+ * Feeds the fulfilment order's `subtotal` — the "Items" figure the orders
+ * screen shows — because a parcel carrying a ride-along offer whose Items line
+ * omitted it would display a breakdown that does not sum to its own total
+ * (caught on the rendered screen, not by a route test, in the OFF.1 live
+ * pass).
+ */
+export const sameParcelTotal = (
+  lines: readonly Pick<OfferLine, "fulfilment" | "price" | "quantity">[],
+): Prisma.Decimal =>
+  sameParcelLines(lines).reduce(
+    (sum, line) => sum.plus(new Prisma.Decimal(line.price).times(line.quantity)),
+    new Prisma.Decimal(0),
+  );

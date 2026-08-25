@@ -61,10 +61,13 @@ export interface ConfirmResult {
   readonly stockLinesMoved: number;
 }
 
-/** The order fields both handlers need. */
+/** The order fields both handlers need. `lineItems` is OFF.1's: the stock
+ * resolver walks the parcel's offer-marked entries, and a select that omitted
+ * the column would silently reintroduce the charged-but-never-decremented
+ * offer on both doors at once. */
 const CONFIRM_SELECT = {
   id: true, reference: true, carrierCode: true,
-  product: true, productVariant: true, quantity: true,
+  product: true, productVariant: true, quantity: true, lineItems: true,
 } as const;
 
 export async function onOrderConfirmed(

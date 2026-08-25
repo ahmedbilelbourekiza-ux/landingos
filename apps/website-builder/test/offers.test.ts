@@ -7,6 +7,8 @@ import {
   priceAcceptedOffers,
   sameParcelLines,
   ownOrderLines,
+  ownOrderTotal,
+  sameParcelTotal,
 } from '../src/lib/landing/offers.ts';
 
 /* =============================================================================
@@ -114,5 +116,61 @@ describe('OFF.1 — the per-offer fulfilment choice', () => {
       ['same', 'own'],
     );
     assert.equal(total.toString(), '1000');
+  });
+});
+
+describe('OFF.1 — the per-parcel money split', () => {
+  /* Cash on delivery is collected per parcel, and a courier must never ask for
+     money for a thing that is not in the box. `ownOrderTotal` is the amount
+     the fulfilment side moves OFF the main parcel and onto the offers' own
+     orders — and the two sides must always sum back to the sale's total. */
+
+  test('only OWN_ORDER lines move to their own parcel', () => {
+    const { lines, total } = priceAcceptedOffers(
+      [
+        offer({ id: 'same', price: new Prisma.Decimal(300), fulfilment: 'SAME_ORDER' }),
+        offer({ id: 'own', price: new Prisma.Decimal(700), fulfilment: 'OWN_ORDER' }),
+      ],
+      ['same', 'own'],
+    );
+    const own = ownOrderTotal(lines);
+    assert.equal(own.toString(), '700');
+    // The split is exhaustive: main parcel + own parcels = the sale's total.
+    assert.equal(total.minus(own).toString(), '300');
+  });
+
+  test('no OWN_ORDER lines means the main parcel keeps the whole total', () => {
+    const { lines } = priceAcceptedOffers(
+      [offer({ id: 'same', price: new Prisma.Decimal(300), fulfilment: 'SAME_ORDER' })],
+      ['same'],
+    );
+    assert.equal(ownOrderTotal(lines).toString(), '0');
+  });
+
+  test('the two parcel totals partition the offers exactly', () => {
+    // `sameParcelTotal` feeds the main parcel's Items figure; `ownOrderTotal`
+    // is what leaves for the offers' own orders. Together they must account
+    // for every accepted offer — a line in neither would be charged and
+    // never packed, the exact defect class this slice closes.
+    const { lines, total } = priceAcceptedOffers(
+      [
+        offer({ id: 'same', price: new Prisma.Decimal(300), fulfilment: 'SAME_ORDER' }),
+        offer({ id: 'own', price: new Prisma.Decimal(700), fulfilment: 'OWN_ORDER' }),
+      ],
+      ['same', 'own'],
+    );
+    assert.equal(sameParcelTotal(lines).toString(), '300');
+    assert.equal(sameParcelTotal(lines).plus(ownOrderTotal(lines)).toString(), total.toString());
+  });
+
+  test('the split stays Decimal — dust cannot enter a bill', () => {
+    const { lines } = priceAcceptedOffers(
+      [
+        offer({ id: 'a', price: new Prisma.Decimal('19.99'), fulfilment: 'OWN_ORDER' }),
+        offer({ id: 'b', price: new Prisma.Decimal('0.02'), fulfilment: 'OWN_ORDER' }),
+      ],
+      ['a', 'b'],
+    );
+    assert.equal(ownOrderTotal(lines).toString(), '20.01');
   });
 });

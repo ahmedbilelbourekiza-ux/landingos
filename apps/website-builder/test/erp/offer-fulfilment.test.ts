@@ -1,0 +1,416 @@
+import { describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { withTenant } from '@landingos/db';
+
+import {
+  skip, uid, makeErpTenant, slugOf, storefront, checkout, draftToken, cleanup,
+  contractTest as test,
+  type Storefront,
+} from './helpers.ts';
+
+/* =============================================================================
+ * test/erp/offer-fulfilment.test.ts — OFF.1's fulfilment half, the part whose
+ * absence held it out of the 25 Aug deploy.
+ *
+ * The defect class this file exists to make unbuildable: A CUSTOMER CHARGED
+ * FOR A THING THE WAREHOUSE NEVER HEARS ABOUT. It had two instances, one per
+ * fulfilment mode:
+ *
+ *   OWN_ORDER    charged on the sale's total, excluded from the main parcel
+ *                (correctly — it is meant to be its own order), and NOTHING
+ *                CREATED THAT ORDER. Money for nothing delivered.
+ *   SAME_ORDER   charged, packed into `lineItems`, visible to the call-centre
+ *                — and invisible to `resolveStockLines`, which read only the
+ *                scalar product columns. Stock never moved for the offer, and
+ *                the only way anybody finds out is by counting the shelf.
+ *
+ * So every test here walks the FULL LOOP — checkout charge, fulfilment
+ * contents, ledger movement, shelf level — because each of the three halves
+ * passed its own tests while the loop as a whole lost money.
+ *
+ * Route-shaped on both sides (the public checkout in, the ERP PATCH door for
+ * confirm/cancel), for LB.23b's reason: a function test cannot see that
+ * nothing reaches the function.
+ * ========================================================================== */
+
+let erp: Awaited<ReturnType<typeof makeErpTenant>>;
+let erpSlug = '';
+
+before(async () => {
+  if (skip) return;
+  erp = await makeErpTenant('offers');
+  erpSlug = await slugOf(erp.tenantId);
+});
+
+after(async () => {
+  if (skip) return;
+  await cleanup();
+});
+
+/* -----------------------------------------------------------------------------
+ * Fixtures
+ * -------------------------------------------------------------------------- */
+
+/** A catalogue product holding product-level stock (no variants). */
+const catalogue = (name: string, stock: number) =>
+  withTenant(erp.tenantId, (db) =>
+    db.catalogProduct.create({
+      data: { tenantId: erp.tenantId, name, stock, variants: [] },
+      select: { id: true },
+    }),
+  );
+
+/* Annotated returns on the `(db as any)` fixtures below, for the reason
+ * abandoned-bridge.test.ts documents: the tenant client's generated types do
+ * not carry the builder models, so without them the awaited value widens to
+ * `unknown` and every property read is a type error rather than a test. */
+
+/** A minimal published page for the product an offer sells. */
+const targetPage = (title: string): Promise<{ id: string }> =>
+  withTenant(erp.tenantId, (db) =>
+    (db as any).landingPage.create({
+      data: {
+        tenantId: erp.tenantId,
+        title,
+        slug: `offer-target-${uid()}`,
+        price: 1000,
+        published: true,
+        status: 'PUBLISHED',
+      },
+      select: { id: true },
+    }),
+  );
+
+/** An offer ON the shop's page, selling `targetTitle`. */
+const makeOffer = (
+  shop: Storefront,
+  over: {
+    targetTitle: string;
+    price: number;
+    fulfilment: 'SAME_ORDER' | 'OWN_ORDER';
+    targetPageId?: string | null;
+  },
+): Promise<{ id: string }> =>
+  withTenant(erp.tenantId, (db) =>
+    (db as any).landingOffer.create({
+      data: {
+        tenantId: erp.tenantId,
+        landingPageId: shop.page.id,
+        kind: 'UPSELL',
+        trigger: 'ON_FORM',
+        targetPageId: over.targetPageId ?? null,
+        targetTitle: over.targetTitle,
+        price: over.price,
+        fulfilment: over.fulfilment,
+        isActive: true,
+        displayOrder: 0,
+      },
+      select: { id: true },
+    }),
+  );
+
+const stockOf = (productId: string) =>
+  withTenant(erp.tenantId, async (db) => {
+    const row = await db.catalogProduct.findUnique({
+      where: { id: productId },
+      select: { stock: true },
+    });
+    return row?.stock ?? null;
+  });
+
+const saleOf = (
+  salesOrderId: string,
+): Promise<{ totalPrice: unknown; offerLines: unknown[] }> =>
+  withTenant(erp.tenantId, (db) =>
+    (db as any).salesOrder.findUnique({
+      where: { id: salesOrderId },
+      select: { totalPrice: true, offerLines: true },
+    }),
+  );
+
+const primaryFor = (salesOrderId: string) =>
+  withTenant(erp.tenantId, (db) =>
+    db.fulfillmentOrder.findUnique({
+      where: { salesOrderId },
+      select: {
+        id: true, reference: true, price: true, subtotal: true, lineItems: true,
+        agentUserId: true, status: true, quantity: true,
+      },
+    }),
+  );
+
+/** The own-order fulfilments raised for offers named `title`. */
+const offerOrders = (title: string) =>
+  withTenant(erp.tenantId, (db) =>
+    db.fulfillmentOrder.findMany({
+      where: { source: 'storefront_offer', product: title },
+      select: {
+        id: true, reference: true, price: true, shippingCost: true, subtotal: true,
+        quantity: true, salesOrderId: true, agentUserId: true, lineItems: true,
+        phoneNormalized: true, status: true, productVariant: true,
+      },
+    }),
+  );
+
+const movements = (orderId: string, reason: string) =>
+  withTenant(erp.tenantId, (db) =>
+    db.inventoryMovement.count({ where: { orderId, reason } }),
+  );
+
+const patchStatus = (orderId: string, status: string) =>
+  erp.manager.api('PATCH', `/api/erp/orders/${orderId}`, { status });
+
+/* -----------------------------------------------------------------------------
+ * SAME_ORDER — one parcel: charge, contents, and the shelf
+ * -------------------------------------------------------------------------- */
+
+describe('OFF.1 — a SAME_ORDER offer reaches the parcel, the ledger and the shelf', () => {
+  let shop: Storefront;
+  let mainProductId = '';
+  let offerProductId = '';
+  let offerTitle = '';
+  let salesOrderId = '';
+  let orderId = '';
+
+  test('a checkout accepting the offer is charged for it', async () => {
+    shop = await storefront(erp.tenantId);
+    mainProductId = (await catalogue(shop.page.title, 10)).id;
+    offerTitle = `Spare Strap ${uid()}`;
+    offerProductId = (await catalogue(offerTitle, 7)).id;
+    const page = await targetPage(offerTitle);
+    const offer = await makeOffer(shop, {
+      targetTitle: offerTitle, price: 300, fulfilment: 'SAME_ORDER', targetPageId: page.id,
+    });
+
+    const r = await checkout(erpSlug, shop, 'Same Parcel', {
+      quantity: 2,
+      acceptedOfferIds: [offer.id],
+    });
+    assert.equal(r.status, 201);
+    salesOrderId = r.body.data.id;
+
+    // 4900 × 2 + the offer's 300 + home delivery 500 — the tenant's rows, not
+    // the client's arithmetic.
+    const sale = await saleOf(salesOrderId);
+    assert.equal(String(sale.totalPrice), '10600');
+    assert.equal((sale.offerLines as unknown[]).length, 1);
+  });
+
+  test('the parcel carries the offer as a marked line item, and collects the full amount', async () => {
+    const order = await primaryFor(salesOrderId);
+    assert.ok(order);
+    orderId = order.id;
+
+    const items = order.lineItems as Array<Record<string, unknown>>;
+    assert.equal(items.length, 2);
+    // The product the customer came for is unmarked; the extra is marked.
+    assert.equal(items[0].offerId, undefined);
+    assert.ok(items[1].offerId);
+    // The stock resolver's inert/real discriminator travels with the entry.
+    assert.ok(items[1].targetPageId);
+    // One box, one collection: SAME_ORDER money stays on the main parcel.
+    assert.equal(String(order.price), '10600');
+    // And the Items figure counts the goods IN the box — product 9800 plus
+    // the offer's 300 — so the screen's breakdown sums to its own total.
+    assert.equal(String(order.subtotal), '10100');
+  });
+
+  test('confirming moves stock for the product AND the offer', async () => {
+    const r = await patchStatus(orderId, 'confirmed');
+    assert.equal(r.status, 200);
+
+    // Two movements, one per catalogue line — the offer stopped being the
+    // line the ledger could not see.
+    assert.equal(await movements(orderId, 'confirm'), 2);
+    assert.equal(await stockOf(mainProductId), 8); // 10 − qty 2
+    assert.equal(await stockOf(offerProductId), 6); // 7 − 1
+  });
+
+  test('cancelling gives both lines back', async () => {
+    const r = await patchStatus(orderId, 'cancelled');
+    assert.equal(r.status, 200);
+
+    assert.equal(await movements(orderId, 'cancel'), 2);
+    assert.equal(await stockOf(mainProductId), 10);
+    assert.equal(await stockOf(offerProductId), 7);
+  });
+});
+
+/* -----------------------------------------------------------------------------
+ * OWN_ORDER — its own order, its own money, its own stock
+ * -------------------------------------------------------------------------- */
+
+describe('OFF.1 — an OWN_ORDER offer becomes a real order of its own', () => {
+  let shop: Storefront;
+  let mainProductId = '';
+  let offerProductId = '';
+  let offerTitle = '';
+  let salesOrderId = '';
+  let primaryId = '';
+  let offerOrderId = '';
+
+  test('the sale totals everything; each parcel collects only its own', async () => {
+    shop = await storefront(erp.tenantId);
+    mainProductId = (await catalogue(shop.page.title, 10)).id;
+    offerTitle = `Bulky Add-on ${uid()}`;
+    offerProductId = (await catalogue(offerTitle, 5)).id;
+    const page = await targetPage(offerTitle);
+    const offer = await makeOffer(shop, {
+      targetTitle: offerTitle, price: 700, fulfilment: 'OWN_ORDER', targetPageId: page.id,
+    });
+
+    const r = await checkout(erpSlug, shop, 'Own Order', {
+      quantity: 1,
+      acceptedOfferIds: [offer.id],
+    });
+    assert.equal(r.status, 201);
+    salesOrderId = r.body.data.id;
+
+    // The commercial event: 4900 + 700 + 500, exactly as the pricing test
+    // pins — the fulfilment choice decides where it ships, never whether it
+    // is paid for.
+    const sale = await saleOf(salesOrderId);
+    assert.equal(String(sale.totalPrice), '6100');
+
+    // The main parcel no longer collects the offer's 700 — its courier is not
+    // handing that box over.
+    const primary = await primaryFor(salesOrderId);
+    assert.ok(primary);
+    primaryId = primary.id;
+    assert.equal(String(primary.price), '5400');
+    // And the offer is NOT smuggled into this parcel's contents.
+    assert.equal((primary.lineItems as unknown[]).length, 1);
+  });
+
+  test('the second order exists, priced as its own parcel', async () => {
+    const rows = await offerOrders(offerTitle);
+    assert.equal(rows.length, 1);
+    const own = rows[0];
+    offerOrderId = own.id;
+
+    // A real order: its own ORD- reference, pending like every arrival.
+    assert.match(String(own.reference), /^ORD-/);
+    assert.equal(own.status, 'pending');
+    // Its own parcel's worth — and the split is exhaustive: 5400 + 700 = 6100.
+    assert.equal(String(own.price), '700');
+    assert.equal(String(own.subtotal), '700');
+    // No invented delivery fee: the checkout quoted exactly one.
+    assert.equal(String(own.shippingCost), '0');
+    assert.equal(own.quantity, 1);
+    // The unique salesOrderId belongs to the primary; provenance is the
+    // source plus the marked line item.
+    assert.equal(own.salesOrderId, null);
+    const items = own.lineItems as Array<Record<string, unknown>>;
+    assert.equal(items.length, 1);
+    assert.ok(items[0].fromOfferId);
+    // NOT `offerId` — on this row the offer IS the primary product, and the
+    // ride-along marker would make the stock resolver take it twice.
+    assert.equal(items[0].offerId, undefined);
+
+    // One customer, one call: the primary's agent answers for both.
+    const primary = await primaryFor(salesOrderId);
+    assert.equal(own.agentUserId, primary!.agentUserId);
+  });
+
+  test('confirming the offer order moves ONLY the offer product', async () => {
+    const r = await patchStatus(offerOrderId, 'confirmed');
+    assert.equal(r.status, 200);
+
+    assert.equal(await movements(offerOrderId, 'confirm'), 1);
+    assert.equal(await stockOf(offerProductId), 4); // 5 − 1
+    assert.equal(await stockOf(mainProductId), 10); // untouched
+  });
+
+  test('confirming the primary moves ONLY the main product', async () => {
+    const r = await patchStatus(primaryId, 'confirmed');
+    assert.equal(r.status, 200);
+
+    assert.equal(await movements(primaryId, 'confirm'), 1);
+    assert.equal(await stockOf(mainProductId), 9); // 10 − qty 1
+    // The offer's stock did not move again: fromOfferId is not a ride-along.
+    assert.equal(await stockOf(offerProductId), 4);
+  });
+});
+
+/* -----------------------------------------------------------------------------
+ * The guards around the new path
+ * -------------------------------------------------------------------------- */
+
+describe('OFF.1 — the guards around the offer fulfilments', () => {
+  test('a replayed checkout creates the offer order once', async () => {
+    const shop = await storefront(erp.tenantId);
+    const offerTitle = `Replay Add-on ${uid()}`;
+    const page = await targetPage(offerTitle);
+    await catalogue(offerTitle, 3);
+    const offer = await makeOffer(shop, {
+      targetTitle: offerTitle, price: 200, fulfilment: 'OWN_ORDER', targetPageId: page.id,
+    });
+
+    // The draft token doubles as the idempotency key (SEC.11): a network retry
+    // resends it verbatim.
+    const token = draftToken();
+    const ph = '0550001122';
+    const first = await checkout(erpSlug, shop, 'Replay', {
+      quantity: 1, acceptedOfferIds: [offer.id], draftToken: token, phone: ph,
+    });
+    const second = await checkout(erpSlug, shop, 'Replay', {
+      quantity: 1, acceptedOfferIds: [offer.id], draftToken: token, phone: ph,
+    });
+    assert.equal(first.status, 201);
+    // The replay is answered, not refused — and answered with the SAME sale.
+    assert.equal(second.body.data.id, first.body.data.id);
+
+    // One sale, one primary, ONE offer order — not one per retry.
+    assert.equal((await offerOrders(offerTitle)).length, 1);
+  });
+
+  test('a title-only offer is charged and packed, and deliberately moves nothing', async () => {
+    const shop = await storefront(erp.tenantId);
+    const mainProductId = (await catalogue(shop.page.title, 10)).id;
+    // A warranty: no target page, no catalogue row — inert by the schema's
+    // own design, and it must be QUIET about it, not a warning per confirm.
+    const offer = await makeOffer(shop, {
+      targetTitle: `Extended Warranty ${uid()}`, price: 900, fulfilment: 'SAME_ORDER',
+    });
+
+    const r = await checkout(erpSlug, shop, 'Warranty Buyer', {
+      quantity: 1, acceptedOfferIds: [offer.id],
+    });
+    assert.equal(r.status, 201);
+
+    const primary = await primaryFor(r.body.data.id);
+    assert.ok(primary);
+    const items = primary.lineItems as Array<Record<string, unknown>>;
+    assert.equal(items.length, 2);
+    // Charged — the warranty is real money…
+    assert.equal(String(primary.price), '6300'); // 4900 + 900 + 500
+    // …and marked inert, so the stock walk skips it in silence.
+    assert.equal(items[1].targetPageId, null);
+
+    const confirmed = await patchStatus(primary.id, 'confirmed');
+    assert.equal(confirmed.status, 200);
+    // Exactly one movement: the main product. Nothing tried to move a
+    // warranty off a shelf.
+    assert.equal(await movements(primary.id, 'confirm'), 1);
+    assert.equal(await stockOf(mainProductId), 9);
+  });
+
+  test('an order with no offers is untouched by any of this', async () => {
+    const shop = await storefront(erp.tenantId);
+    const mainProductId = (await catalogue(shop.page.title, 6)).id;
+
+    const r = await checkout(erpSlug, shop, 'No Offers', { quantity: 1 });
+    assert.equal(r.status, 201);
+
+    const primary = await primaryFor(r.body.data.id);
+    assert.ok(primary);
+    assert.equal((primary.lineItems as unknown[]).length, 1);
+    // 4900 + 500, the whole total on the one parcel there is.
+    assert.equal(String(primary.price), '5400');
+
+    await patchStatus(primary.id, 'confirmed');
+    assert.equal(await movements(primary.id, 'confirm'), 1);
+    assert.equal(await stockOf(mainProductId), 5);
+  });
+});

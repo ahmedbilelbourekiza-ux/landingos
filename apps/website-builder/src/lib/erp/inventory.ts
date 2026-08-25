@@ -409,24 +409,56 @@ export interface StockLine {
 }
 
 /**
+ * An order shape every stock caller passes. `lineItems` is optional so the
+ * pre-OFF.1 callers (and tests) that select only the scalars stay valid — an
+ * absent array reads as "no ride-alongs", which is what those orders are.
+ */
+export interface OrderForStock {
+  readonly id: string;
+  readonly product: string | null;
+  readonly productVariant: string | null;
+  readonly quantity: number | null;
+  readonly lineItems?: unknown;
+}
+
+/** A `lineItems` entry that is an offer riding along in this parcel. */
+interface OfferLineItem {
+  readonly title?: unknown;
+  readonly quantity?: unknown;
+  readonly offerId?: unknown;
+  readonly targetPageId?: unknown;
+}
+
+const offerEntriesOf = (lineItems: unknown): OfferLineItem[] =>
+  (Array.isArray(lineItems) ? lineItems : []).filter(
+    (entry): entry is OfferLineItem =>
+      Boolean(entry && typeof entry === "object" && (entry as OfferLineItem).offerId),
+  );
+
+/**
  * Which catalogue lines an order actually consumes.
  *
  * Returns nothing when no product matches, and says so in the log. That is the
  * ERP's own "silent-failure guard", kept verbatim in spirit: a one-character
  * mismatch means stock quietly never moves, and the only way anybody finds out
  * is by counting the shelf.
+ *
+ * OFF.1 — the parcel's ride-alongs consume stock too. `fulfilmentFromSale`
+ * marks a SAME_ORDER offer's entry in `lineItems` with `offerId`, and until
+ * this walked those entries the offer was charged and packed while its level
+ * never moved — the same shelf-counting failure the guard above exists for,
+ * one line further down the same order. An offer with no `targetPageId` is
+ * skipped SILENTLY rather than warned about: a title-only offer (a gift, a
+ * warranty) is inert by design — the schema says so — and a warning on every
+ * confirmation of a designed case would teach people to ignore the log.
  */
 export async function resolveStockLines(
   db: TenantDb,
-  order: {
-    id: string;
-    product: string | null;
-    productVariant: string | null;
-    quantity: number | null;
-  },
+  order: OrderForStock,
 ): Promise<StockLine[]> {
   const wanted = normalizeProductName(order.product);
-  if (!wanted) return [];
+  const offerEntries = offerEntriesOf(order.lineItems);
+  if (!wanted && offerEntries.length === 0) return [];
 
   // The catalogue is tens to hundreds of rows for a call centre, and the match
   // is on a normalised form Postgres has no index for — so it is done here
@@ -435,23 +467,50 @@ export async function resolveStockLines(
     where: { archived: false },
     select: { id: true, name: true },
   });
+  const byName = (name: string) =>
+    products.find((p) => normalizeProductName(p.name) === name) ?? null;
 
-  const match = products.find((p) => normalizeProductName(p.name) === wanted);
-  if (!match) {
-    console.warn(
-      "[inventory] no catalogue product matches this order line — stock will NOT move",
-      { orderId: order.id, orderProduct: order.product },
-    );
-    return [];
+  const lines: StockLine[] = [];
+
+  if (wanted) {
+    const match = byName(wanted);
+    if (match) {
+      lines.push({
+        productId: match.id,
+        variantName: order.productVariant ?? "",
+        qty: Math.max(1, Number(order.quantity) || 1),
+      });
+    } else {
+      console.warn(
+        "[inventory] no catalogue product matches this order line — stock will NOT move",
+        { orderId: order.id, orderProduct: order.product },
+      );
+    }
   }
 
-  return [
-    {
+  for (const entry of offerEntries) {
+    // Inert by design: no product page behind the offer, nothing to move.
+    if (!entry.targetPageId) continue;
+    const name = normalizeProductName(String(entry.title ?? ""));
+    if (!name) continue;
+    const match = byName(name);
+    if (!match) {
+      console.warn(
+        "[inventory] no catalogue product matches this order's offer line — stock will NOT move",
+        { orderId: order.id, offerTitle: entry.title },
+      );
+      continue;
+    }
+    // An offer is a whole different product, never a variant of this one —
+    // OFF.1's founding distinction — so its movement is product-level.
+    lines.push({
       productId: match.id,
-      variantName: order.productVariant ?? "",
-      qty: Math.max(1, Number(order.quantity) || 1),
-    },
-  ];
+      variantName: "",
+      qty: Math.max(1, Number(entry.quantity) || 1),
+    });
+  }
+
+  return lines;
 }
 
 /**
@@ -470,12 +529,7 @@ export async function resolveStockLines(
 export async function reserveOnConfirm(
   db: TenantDb,
   tenantId: string,
-  order: {
-    id: string;
-    product: string | null;
-    productVariant: string | null;
-    quantity: number | null;
-  },
+  order: OrderForStock,
   reservationMode: string,
   actorUserId: string,
 ): Promise<number> {
@@ -517,12 +571,7 @@ export async function reserveOnConfirm(
 export async function releaseOnCancel(
   db: TenantDb,
   tenantId: string,
-  order: {
-    id: string;
-    product: string | null;
-    productVariant: string | null;
-    quantity: number | null;
-  },
+  order: OrderForStock,
   actorUserId: string,
 ): Promise<number> {
   const [taken, given] = await Promise.all([

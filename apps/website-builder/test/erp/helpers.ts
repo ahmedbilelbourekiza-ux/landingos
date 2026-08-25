@@ -551,6 +551,8 @@ export async function checkout(
      * definition order: the catalogue name must not depend on it. */
     variantIds?: readonly string[];
     quantity?: number;
+    /* OFF.1 — which offers this customer accepted. Ids only, like variantIds. */
+    acceptedOfferIds?: readonly string[];
   } = {},
 ) {
   const res = await fetch(`${BASE}/api/storefront/${slug}/orders`, {
@@ -567,6 +569,7 @@ export async function checkout(
       variantIds: extra.variantIds ?? [],
       shippingMethod: 'HOME',
       ...(extra.draftToken ? { draftToken: extra.draftToken } : {}),
+      ...(extra.acceptedOfferIds ? { acceptedOfferIds: extra.acceptedOfferIds } : {}),
     }),
   });
   const body = await res.json().catch(() => null);

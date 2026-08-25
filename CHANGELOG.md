@@ -1024,6 +1024,58 @@ lists.
 > It was also the batch's only risky migration (three enums, a table, a column
 > AND a new RLS policy, 58 -> 59), which is a second reason to land it on its
 > own rather than inside a nine-slice deploy.
+>
+> **✔ 26 Aug 2026 — THE DEFECT IS FIXED ON THIS BRANCH (still not on `main`,
+> still not deployed).** Branch rebased onto `22a134f` (the deployed 25 Aug
+> tree; delta re-verified as OFF.1's files only). Both halves of the
+> charged-but-never-fulfilled class are closed, the second found by measuring
+> rather than assuming the first was the whole story:
+>
+> 1. **OWN_ORDER now creates its own fulfilment order** —
+>    `createOwnOrderFulfilments` in `lib/erp/from-sale.ts`, both branches
+>    (fresh create AND LB.57's promotion), same transaction, idempotent by the
+>    primary's unique `salesOrderId` guard. Its own `ORD-` reference, the
+>    primary's agent (one customer, one call), `source: "storefront_offer"`,
+>    `salesOrderId` NULL (the unique belongs to the primary), provenance via
+>    `fromOfferId` on its line item — deliberately NOT `offerId`, which would
+>    make the stock resolver take the same stock twice. **The money splits per
+>    parcel**: `SalesOrder.totalPrice` still includes every accepted offer
+>    (the pinned pricing test is unchanged), but each fulfilment order's
+>    `price` is what ITS courier collects — main = total − `ownOrderTotal`,
+>    offer order = its own worth, `shippingCost` 0 by decision (the checkout
+>    quoted exactly one delivery fee; whether a merchant may charge a second
+>    one per offer is the open product question, and a default cannot invent
+>    it).
+> 2. **SAME_ORDER offers now move stock** — `resolveStockLines` walks the
+>    parcel's `offerId`-marked line items (`lib/erp/inventory.ts`), so confirm
+>    reserves and cancel restores the offer product's level alongside the
+>    primary's; `confirm.ts`'s shared select carries `lineItems` so both doors
+>    into `confirmed` behave identically. A title-only offer (null
+>    `targetPageId` — the schema's deliberately inert gift/warranty case) is
+>    skipped in silence, not warned about. Found by measurement: the resolver
+>    read only the scalar product columns, so the offer was charged and packed
+>    while its shelf level never moved.
+> 3. **`subtotal` counts the goods in the parcel** (product + SAME_ORDER
+>    offers), because the orders screen's Items+Delivery breakdown disagreed
+>    with its own Total by exactly the offer's price — caught on the RENDERED
+>    screen during the live pass, not by any route test (LB.23b's lesson,
+>    again).
+>
+> Proven: `test/erp/offer-fulfilment.test.ts` (11 route-shaped tests walking
+> charge → parcel contents → ledger → shelf for both modes, plus replay
+> idempotency and the inert case) and `test/offers.test.ts` 13 (the parcel
+> money partition). Regressions green on the final tree: order-split 8,
+> checkout-idempotency 8, abandoned-bridge 28, erp/orders 58, storefront 111,
+> builder-versions 28; tsc baseline 275 unchanged. Live pass on the local
+> server (dev DB, throwaway tenant `zz-off1-live`, swept with `deleteTenant`):
+> one checkout accepting one offer of each mode priced 6400; the orders screen
+> rendered BOTH orders with money that sums; a real call-flow Confirmed moved
+> the main product AND the ride-along offer (10→9, 7→6) while the own-order
+> product held until its own order confirms.
+>
+> **Still owed before this ships:** the production migration (unapplied,
+> preview unchanged), the merchant UI to create an offer, the storefront
+> rendering to accept one, and Bilel's second-delivery-fee decision.
 
 The record below describes what was built and is kept for whoever resumes it.
 

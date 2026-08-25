@@ -9,6 +9,13 @@ import { variantLabelFromSnapshot } from "./variant-label";
 import { syncClientFromOrder } from "./clients";
 import { autoAssignOnCreate } from "./assign";
 import { notifyNewOrder } from "./notify";
+// OFF.1 — the per-offer parcel split, kept in the one tested place.
+import {
+  sameParcelLines,
+  ownOrderLines,
+  ownOrderTotal,
+  sameParcelTotal,
+} from "@/lib/landing/offers";
 
 /* =============================================================================
  * Builder → ERP, as a domain event rather than a network call (M-05).
@@ -87,14 +94,19 @@ export interface SaleSnapshot {
   readonly variants: unknown;
   /* OFF.1 — the offers this customer accepted, already priced and snapshotted
    * by the checkout. The SAME_ORDER ones become extra line items on this
-   * fulfilment record; the OWN_ORDER ones do not, by the merchant's per-offer
-   * choice. Optional so every caller that predates offers is unchanged. */
+   * fulfilment record; the OWN_ORDER ones become fulfilment orders OF THEIR
+   * OWN, by the merchant's per-offer choice — see the block below the create.
+   * Optional so every caller that predates offers is unchanged. */
   readonly offerLines?: readonly {
     offerId: string;
     title: string;
     price: string;
     quantity: number;
     fulfilment: string;
+    /* Null for a title-only offer (a gift, a warranty) — the schema's
+     * deliberately inert case, which the stock resolver must skip in silence
+     * rather than warn about. */
+    targetPageId?: string | null;
   }[];
 }
 
@@ -203,8 +215,26 @@ export async function fulfilmentFromSale(
     productVariant: variantLabelFromSnapshot(sale.variants),
     quantity: sale.quantity,
     unitPrice: sale.productPrice,
-    price: sale.totalPrice,
-    subtotal: sale.productPrice.times(sale.quantity),
+    /* OFF.1 — what THIS parcel collects, not what the sale is worth.
+     *
+     * `SalesOrder.totalPrice` includes every accepted offer, OWN_ORDER ones
+     * included — the commercial event is what the customer agreed to pay
+     * across all deliveries, and the pinned pricing test says so. But this
+     * column is the number a courier asks for at a door, and an OWN_ORDER
+     * offer is in a DIFFERENT box: collecting its price here would charge the
+     * customer for a parcel they have not received yet, and the offer's own
+     * order (created below) would then either collect it AGAIN or state a
+     * price of zero and vanish from its product's revenue. So each fulfilment
+     * order carries its own parcel's worth, and the set of them sums back to
+     * the sale's total. */
+    price: sale.totalPrice.minus(ownOrderTotal(sale.offerLines ?? [])),
+    /* The goods IN THIS PARCEL — the "Items" figure on the orders screen. A
+     * SAME_ORDER offer is goods in this box, so leaving it out makes the
+     * rendered breakdown (Items + Delivery) disagree with the row's own
+     * Total, which is how the gap was actually caught. */
+    subtotal: sale.productPrice
+      .times(sale.quantity)
+      .plus(sameParcelTotal(sale.offerLines ?? [])),
     shippingCost: sale.shippingPrice,
     /* OFF.1 — the product, then whatever rode along in the SAME parcel.
      *
@@ -216,7 +246,8 @@ export async function fulfilmentFromSale(
      *
      * `OWN_ORDER` offers are deliberately ABSENT: the merchant chose for them
      * to become their own order, with their own reference and their own
-     * counters, and putting them here as well would ship them twice. */
+     * counters — created below, after this row — and putting them here as
+     * well would ship them twice. */
     lineItems: [
       {
         title: sale.productTitle,
@@ -224,17 +255,20 @@ export async function fulfilmentFromSale(
         price: sale.productPrice.toString(),
         variants: sale.variants,
       },
-      ...(sale.offerLines ?? [])
-        .filter((line) => line.fulfilment === "SAME_ORDER")
-        .map((line) => ({
-          title: line.title,
-          quantity: line.quantity,
-          price: line.price,
-          variants: [],
-          // Marked, so a screen or an export can tell an extra from the
-          // product the customer actually came for.
-          offerId: line.offerId,
-        })),
+      ...sameParcelLines(sale.offerLines ?? []).map((line) => ({
+        title: line.title,
+        quantity: line.quantity,
+        price: line.price,
+        variants: [],
+        /* Marked, so a screen or an export can tell an extra from the product
+         * the customer actually came for — and so `resolveStockLines` knows
+         * this entry consumes stock too: until it walked these, a SAME_ORDER
+         * offer was charged and packed while its level never moved. */
+        offerId: line.offerId,
+        /* Null means inert (no product behind the title); the stock resolver
+         * skips it silently instead of warning about a designed case. */
+        targetPageId: line.targetPageId ?? null,
+      })),
     ] as never,
     deliveryMethod: sale.shippingMethod,
     note: sale.notes ?? "",
@@ -286,6 +320,9 @@ export async function fulfilmentFromSale(
       if (promoted) {
         await syncClientFromOrder(db, tenantId, null, promoted);
         await notifyNewOrder(db, tenantId, promoted);
+        // OFF.1 — the recovered customer accepted offers like any other; the
+        // promotion branch must not be the door where they quietly vanish.
+        await createOwnOrderFulfilments(db, tenantId, sale, phone, promoted.agentUserId, review);
         return { id: promoted.id, created: true };
       }
     }
@@ -327,5 +364,100 @@ export async function fulfilmentFromSale(
   // call-centre most needs to be told about — it arrived while nobody was
   // looking at a screen.
   await notifyNewOrder(db, tenantId, { ...created, agentUserId });
+  await createOwnOrderFulfilments(db, tenantId, sale, phone, agentUserId, review);
   return { id: created.id, created: true };
+}
+
+/* =============================================================================
+ * OFF.1 — the OWN_ORDER offers become fulfilment orders of their own.
+ *
+ * THIS IS THE HALF WHOSE ABSENCE HELD OFF.1 OUT OF THE 25 AUG DEPLOY. The
+ * checkout charged for every accepted offer (the pricing test pins that), the
+ * main parcel correctly excluded the OWN_ORDER ones — they are meant to be
+ * their own order — and nothing created that order. A customer would have paid
+ * for a thing the call-centre never saw, never picked and never shipped.
+ *
+ * Each OWN_ORDER line becomes a real order: its own ORD- reference, its own
+ * status, its own product counters — which is the merchant's stated reason for
+ * choosing the mode at all. It goes through the same client sync and the same
+ * new-order notification as any order, and its stock moves on ITS confirm
+ * through the ordinary scalar path (`product` = the offer's title), not
+ * through the offer-marked line-item walk — the `fromOfferId` key below is
+ * deliberately NOT `offerId`, because on this row the offer IS the primary
+ * product, and the marker that means "an extra riding along" would make the
+ * stock resolver take the same stock twice.
+ *
+ * THE MONEY. `price` is this parcel's own worth (the amount its courier
+ * collects), which is what the main order's `price` no longer includes — the
+ * split is `ownOrderTotal`, and the two sides sum back to the sale's total.
+ * `shippingCost` is ZERO by decision: the checkout quoted the customer exactly
+ * one delivery fee, and a second one nobody was shown would put a number on a
+ * bill nobody chose. Whether a merchant may CHARGE a second fee per offer is
+ * the open product question recorded in NEXT_STEPS — a field can add it; a
+ * default cannot invent it.
+ *
+ * IDEMPOTENT BY THE PRIMARY'S GUARD. These creates run in the checkout's own
+ * transaction, after the primary row: a replayed event finds the primary via
+ * its unique `salesOrderId` and returns before reaching here, so the offers
+ * cannot be re-created without the primary being re-created — which the
+ * constraint forbids. `salesOrderId` stays NULL on these rows (the column is
+ * unique and the primary holds it); `source: "storefront_offer"` plus
+ * `fromOfferId` is the provenance.
+ * ========================================================================== */
+async function createOwnOrderFulfilments(
+  db: TenantDb,
+  tenantId: string,
+  sale: SaleSnapshot,
+  phone: string,
+  agentUserId: string | null,
+  review: { readonly reason: string; readonly flaggedAt: Date } | null,
+): Promise<void> {
+  for (const line of ownOrderLines(sale.offerLines ?? [])) {
+    const unitPrice = new Prisma.Decimal(line.price);
+    const subtotal = unitPrice.times(line.quantity);
+
+    const created = await db.fulfillmentOrder.create({
+      data: {
+        tenantId,
+        reference: await nextReference(db, tenantId, "order"),
+        source: "storefront_offer",
+        platform: "landingos",
+        client: sale.customerName,
+        phone,
+        phoneNormalized: phone,
+        wilaya: sale.wilaya,
+        commune: sale.baladia,
+        product: line.title,
+        // A whole product, never a variant of the main one — OFF.1's founding
+        // distinction. Empty is the truthful value.
+        productVariant: "",
+        quantity: line.quantity,
+        unitPrice,
+        subtotal,
+        shippingCost: new Prisma.Decimal(0),
+        price: subtotal,
+        lineItems: [
+          {
+            title: line.title,
+            quantity: line.quantity,
+            price: line.price,
+            variants: [],
+            fromOfferId: line.offerId,
+          },
+        ] as never,
+        // The same customer answers the same door for both parcels.
+        deliveryMethod: sale.shippingMethod,
+        note: sale.notes ?? "",
+        status: "pending",
+        // The primary's agent: one customer, one phone call, both orders
+        // confirmed in the same sentence.
+        agentUserId,
+        ...(review ? { reviewReason: review.reason, reviewFlaggedAt: review.flaggedAt } : {}),
+      },
+      select: ORDER_VIEW,
+    });
+
+    await syncClientFromOrder(db, tenantId, null, created);
+    await notifyNewOrder(db, tenantId, { ...created, agentUserId });
+  }
 }
