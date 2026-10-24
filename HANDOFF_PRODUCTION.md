@@ -15,6 +15,33 @@ remain the deep references.
 
 ## 1. CURRENT PRODUCTION STATE
 
+> ### ✅ CAPI.2 IS LIVE (24 Oct 2026, 15:23:28 UTC) — server events name the page the shopper saw on a custom domain; one PageView per page
+>
+> **`origin/main` = `35cf03b`** (`e372c13..35cf03b`: the CAPI.2 commit plus
+> the CAPI.1+PX.1 deploy record `274ac71`; rollback `e372c13`). **No
+> migration** — zero prisma/schema files in the range, asserted before the
+> push. Server events on a verified custom domain now carry
+> `https://<domain>/<page>` instead of the 404 `https://<domain>/<tenant-slug>/<page>`;
+> the browser loader inits each Meta pixel once and sets
+> `fbq.disablePushState` (CHANGELOG §CAPI.2).
+>
+> **Verified:** pushed 15:20:26; CONTENT proof — the loader chunk carrying
+> `disablePushState` (`1-5nx92pzrjc4.js`) appeared on `selliora1.com/dedima`
+> and `/sellioratm-la-royale` at 15:23:28 (none before); storefront chunk
+> fingerprint `c7877da69e14 → f2a8061a765b`. Health 200 `database: ok`,
+> `isolation: rls`, `uploads: r2`; relay 204, test route 401; `/`, `/dedima`,
+> `/asselelbilad`, `/sellioratm-la-royale` all 200. Pixels served:
+> `/asselelbilad` → `1113261321449322` (the new dataset, ticked by the
+> owner), `/dedima` and `/sellioratm-la-royale` → `1126888189501016`.
+> **273 image variants re-warmed** (273/273 MISS → 273/273 HIT at 15:25:24).
+>
+> **Not verified live (would put test events into the merchant's dataset):**
+> the corrected `event_source_url` on a real Purchase, and the single
+> PageView on prod. Both verified on a local build (tracking 32/32 incl. the
+> custom-domain Host-header tests; a real form checkout traced PageView +
+> Purchase once each). The owner's next real order on `/asselelbilad` in
+> Test events is the live proof.
+
 > ### ✅ CAPI.1+PX.1 ARE LIVE (23 Oct 2026, 22:52:38 UTC) — Meta CAPI covers the whole funnel; a page reports only to the pixels ticked on it
 >
 > **`origin/main` = `e372c13`** (`e0944cc..e372c13`: the CAPI.1+PX.1 commit

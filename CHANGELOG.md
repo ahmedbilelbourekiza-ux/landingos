@@ -10,7 +10,7 @@ touched, any **migration**, and any **risk**.
 
 ---
 
-## CAPI.2 — server events name the page the shopper saw on a custom domain; one PageView per page — NOT DEPLOYED
+## CAPI.2 — server events name the page the shopper saw on a custom domain; one PageView per page — DEPLOYED 24 Oct 2026, live 15:23:28 UTC (`35cf03b`)
 
 > **The report:** a real Purchase from the honey page (`selliora1.com/
 > asselelbilad`) showed the wrong Event Source URL in Meta's Test events,
