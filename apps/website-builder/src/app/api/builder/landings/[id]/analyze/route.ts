@@ -13,6 +13,7 @@ import {
   InsightParseError,
   INSIGHT_COOLDOWN_MS,
   INSIGHT_MIN_VIEWS,
+  sameInsightInput,
 } from "@/lib/landing/ai-insight";
 
 export const dynamic = "force-dynamic";
@@ -32,7 +33,8 @@ type Params = { id: string };
  *            answer stores nothing.
  *
  * Order of refusals is deliberate: the cooldown re-shows a young stored
- *  insight BEFORE anything else (re-showing is free; regenerating is money),
+ *  insight made from these exact numbers on this exact page BEFORE anything
+ *  else (re-showing is free; regenerating is money),
  * the data floor refuses before the provider is even loaded ("not enough
  * signal yet" beats confident noise), and the quota reserves last so a
  * refusal for any other reason never consumes an allowance slot.
@@ -80,17 +82,33 @@ export const POST = tenantRoute<Params>("website-builder:pages:write", async ({ 
   });
   if (!page) return apiError(404, "NOT_FOUND", "No such page.");
 
-  // A stored analysis younger than the cooldown is RE-SHOWN, not re-billed.
+  const summary = await buildInsightSummary(db, page, days);
+
+  /* A stored analysis younger than the cooldown is RE-SHOWN, not re-billed —
+   * IR.1: but only when it would be the same analysis. The merchant analyzes,
+   * edits the page, gets more traffic, and asks again; re-showing yesterday's
+   * advice then is wrong, not thrifty. So the stored one stands only if the
+   * fresh summary equals the one it was made from (no new view, order, draft
+   * or FAQ change, same window) AND no editing sitting touched the page since
+   * (`lastEditAt` is bumped by every write through landingWriteRoute, restores
+   * included). What the cooldown still catches is the double-click and the
+   * "ask again, nothing happened" — the money it was protecting. */
   const latest = await (db as any).landingInsight.findFirst({
     where: { landingPageId: page.id },
     orderBy: { createdAt: "desc" },
-    select: { id: true, windowDays: true, recommendations: true, createdAt: true },
+    select: { id: true, windowDays: true, inputSummary: true, recommendations: true, createdAt: true },
   });
-  if (latest && Date.now() - new Date(latest.createdAt).getTime() < INSIGHT_COOLDOWN_MS) {
-    return apiOk(insightShape(latest, true));
+  if (
+    latest &&
+    Date.now() - new Date(latest.createdAt).getTime() < INSIGHT_COOLDOWN_MS &&
+    sameInsightInput(latest.inputSummary, summary)
+  ) {
+    const editedSince = await (db as any).landingPageVersion.findFirst({
+      where: { landingPageId: page.id, lastEditAt: { gt: latest.createdAt } },
+      select: { id: true },
+    });
+    if (!editedSince) return apiOk(insightShape(latest, true));
   }
-
-  const summary = await buildInsightSummary(db, page, days);
   if (summary.views < INSIGHT_MIN_VIEWS) {
     return apiError(
       422,

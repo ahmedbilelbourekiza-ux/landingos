@@ -18,6 +18,7 @@ import {
   InsightParseError,
   INSIGHT_COOLDOWN_MS,
   INSIGHT_MIN_VIEWS,
+  sameInsightInput,
   type InsightSummary,
 } from '../src/lib/landing/ai-insight.ts';
 import { AI_QUOTA_PRODUCT, AI_QUOTA_LIMIT_KEY } from '../src/lib/erp/ai-quota.ts';
@@ -159,6 +160,15 @@ describe('the grounding contract (pure)', () => {
       '\n```';
     const grounded = parseInsightAnswer(fenced, SUMMARY);
     assert.equal(grounded[0].value, 14);
+  });
+
+  test('IR.1 — sameInsightInput ignores key order (jsonb) but not a single number', () => {
+    // jsonb hands keys back in its own order — simulate it by reversing ours.
+    const reordered = Object.fromEntries(Object.entries(SUMMARY).reverse());
+    assert.ok(sameInsightInput(reordered, SUMMARY));
+    assert.ok(!sameInsightInput({ ...SUMMARY, views: 121 }, SUMMARY));
+    assert.ok(!sameInsightInput({ ...SUMMARY, windowDays: 7 }, SUMMARY));
+    assert.ok(!sameInsightInput(null, SUMMARY));
   });
 
   test('the knobs are the proposed product defaults', () => {
@@ -503,6 +513,55 @@ describe('POST /api/builder/landings/[id]/analyze (end to end)', { skip }, () =>
     assert.equal(res.body.data.recommendations.length, 2);
     assert.equal(hits.length, hitsBefore, 'a cached answer must not contact the provider');
     assert.equal((await ledger()).length, rowsBefore);
+  });
+
+  /* IR.1 — the merchant analyzes, then traffic moves or they edit the page,
+     and asks again the same day. Re-showing the old advice there was the bug:
+     the cooldown may only stand in for an analysis that would be identical. */
+  test('IR.1 — new traffic inside the cooldown earns a FRESH analysis', async () => {
+    const extra = `bh3-ir1-${stamp}`;
+    await withTenant(tenantId, (tx) =>
+      (tx as any).storefrontVisit.create({
+        data: { tenantId, landingPageId: pageId, pageKind: 'landing', visitorToken: extra, sourceChannel: 'facebook' },
+      }),
+    );
+    try {
+      const countBefore = Number(await insightCount());
+      const hitsBefore = hits.length;
+      const res = await api(`/api/builder/landings/${pageId}/analyze`, tokens.owner);
+      // 121 views now: the views:120 citation no longer grounds, faq.q1 still does.
+      assert.equal(res.status, 201, JSON.stringify(res.body));
+      assert.equal(res.body.data.cached, false);
+      assert.equal(hits.length, hitsBefore + 1);
+      assert.equal(await insightCount(), countBefore + 1);
+    } finally {
+      await withTenant(tenantId, (tx) =>
+        (tx as any).storefrontVisit.deleteMany({ where: { visitorToken: extra } }),
+      );
+    }
+  });
+
+  test('IR.1 — a page edit inside the cooldown earns a FRESH analysis; nothing changed re-shows it', async () => {
+    // Back at 120 views (the extra visit is gone), so the summary differs from
+    // the 121-view insight just stored — re-analyze once to settle on 120.
+    const settled = await api(`/api/builder/landings/${pageId}/analyze`, tokens.owner);
+    assert.equal(settled.status, 201, JSON.stringify(settled.body));
+    const again = await api(`/api/builder/landings/${pageId}/analyze`, tokens.owner);
+    assert.equal(again.body.data.cached, true, 'same numbers, no edit: re-shown, not re-billed');
+
+    // An edit the summary cannot see (the price) still counts as a change.
+    const edit = await fetch(BASE + `/api/builder/landings/${pageId}/pricing`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', cookie: `${SESSION_COOKIE}=${tokens.owner}` },
+      body: JSON.stringify({ price: 5200 }),
+    });
+    assert.equal(edit.status, 200);
+
+    const hitsBefore = hits.length;
+    const res = await api(`/api/builder/landings/${pageId}/analyze`, tokens.owner);
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.equal(res.body.data.cached, false);
+    assert.equal(hits.length, hitsBefore + 1);
   });
 
   test('an answer with NO grounded recommendation stores nothing — and the spend is honest', async () => {

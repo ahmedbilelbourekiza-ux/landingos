@@ -154,9 +154,10 @@
         "other": "Other",
         "unattributed": "No source recorded"
       },
-      "insightIntro": "On-demand analysis of the aggregate numbers above — no visitor identities, on your own AI provider key. A fresh analysis is kept for a day before it can be regenerated.",
+      "insightIntro": "On-demand analysis of the aggregate numbers above — no visitor identities, on your own AI provider key. Analyze again any time the page or its traffic changes; if nothing changed, the last analysis is shown again for free.",
       "insightAnalyze": "Analyze this page",
       "insightAnalyzing": "Analyzing…",
+      "insightUnchanged": "Nothing changed since the last analysis (same traffic, page not edited), so it is shown again at no cost.",
       "insightMeta": "{date} · {days}-day window · based on {views} views",
       "insightNone": "No analysis yet.",
       "insightInsufficient": "Not enough traffic to analyze yet ({views} of {needed} views in the window).",

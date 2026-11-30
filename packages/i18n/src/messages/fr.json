@@ -154,9 +154,10 @@
         "other": "Autre",
         "unattributed": "Sans source enregistrée"
       },
-      "insightIntro": "Analyse à la demande des chiffres agrégés ci-dessus — aucune identité de visiteur, sur la clé de votre propre fournisseur d'IA. Une analyse récente est conservée un jour avant de pouvoir être régénérée.",
+      "insightIntro": "Analyse à la demande des chiffres agrégés ci-dessus — aucune identité de visiteur, sur la clé de votre propre fournisseur d'IA. Relancez l’analyse dès que la page ou son trafic change ; si rien n’a changé, la dernière analyse est réaffichée gratuitement.",
       "insightAnalyze": "Analyser cette page",
       "insightAnalyzing": "Analyse en cours…",
+      "insightUnchanged": "Rien n’a changé depuis la dernière analyse (même trafic, page non modifiée) : elle est réaffichée sans frais.",
       "insightMeta": "{date} · fenêtre de {days} jours · basée sur {views} vues",
       "insightNone": "Aucune analyse pour l'instant.",
       "insightInsufficient": "Pas encore assez de trafic pour analyser ({views} vues sur {needed} dans la fenêtre).",

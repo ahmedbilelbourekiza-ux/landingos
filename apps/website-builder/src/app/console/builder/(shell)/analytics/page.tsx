@@ -1299,6 +1299,7 @@ export default async function BuilderAnalyticsScreen({
                       labels={{
                         analyze: t("builder.analytics.insightAnalyze"),
                         analyzing: t("builder.analytics.insightAnalyzing"),
+                        unchanged: t("builder.analytics.insightUnchanged"),
                       }}
                       errors={insightErrors}
                     />

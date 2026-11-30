@@ -24,7 +24,9 @@ import type { AiMessage } from "../erp/ai-complete.ts";
  *
  * THE KNOBS (product values, not engineering ones — §BH.6.3's proposed
  * defaults, recorded as chosen-by-default overnight, revisitable):
- * cooldown 24h (a younger stored analysis is re-shown, not re-billed),
+ * cooldown 24h (a younger stored analysis is re-shown, not re-billed — but
+ * only while NOTHING changed: IR.1, new traffic or a page edit since it was
+ * made always earns a fresh one, see `sameInsightInput`),
  * data floor 100 views in the window ("not enough signal yet" beats
  * confident noise — the LB.22 white-image principle).
  * ========================================================================== */
@@ -60,6 +62,27 @@ export interface InsightSummary {
     readonly opens: number;
   }>;
   readonly drafts: { readonly started: number; readonly withPhone: number };
+}
+
+/** IR.1 — would a fresh analysis be shown exactly what the stored one was?
+ * The stored `inputSummary` round-trips through jsonb, which reorders object
+ * keys, so this compares a key-sorted canonical form rather than raw JSON
+ * text. Any difference at all — one more view, an order, a renamed FAQ, a
+ * different window — means the advice could change, so it is not "the same". */
+export function sameInsightInput(stored: unknown, fresh: InsightSummary): boolean {
+  const canonical = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(canonical);
+    if (value && typeof value === "object") {
+      return Object.fromEntries(
+        Object.keys(value as Record<string, unknown>)
+          .sort()
+          .map((k) => [k, canonical((value as Record<string, unknown>)[k])]),
+      );
+    }
+    return value;
+  };
+  if (!stored || typeof stored !== "object") return false;
+  return JSON.stringify(canonical(stored)) === JSON.stringify(canonical(fresh));
 }
 
 /** The flat metric vocabulary a recommendation may cite — every number in the
