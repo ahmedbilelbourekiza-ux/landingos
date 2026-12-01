@@ -6,7 +6,7 @@ import {
   metaReportedRoas,
   type DailySpendRow,
 } from "../ads/spend-math.ts";
-import { toString, add, money, ZERO, type Money } from "../money.ts";
+import { toString, add, count, div, money, ZERO, type Money } from "../money.ts";
 
 /* =============================================================================
  * LB.23 read side — what the Traffic screen shows about ad spend.
@@ -82,11 +82,60 @@ export type AdSpendPanel =
         readonly clicks: number;
         readonly share: number;
       }[];
+      /* UTM.1 — EVERY campaign's window spend (not just the top six), keyed
+       * by `campaignNameKey(name)` so the campaign table can join it onto
+       * tagged links (utm_campaign={{campaign.name}}). Two Meta campaigns
+       * with one name sum: a link cannot tell them apart either. */
+      readonly spendByCampaignName: Readonly<Record<string, string>>;
       /** Window-level reach of the LAST refreshed window, with its own days. */
       readonly reach: { readonly people: number; readonly frequency: string; readonly days: number | null } | null;
       /** Set when spend and revenue currencies differ — the honest refusal. */
       readonly ratioRefusal: string | null;
     };
+
+/** UTM.1 — how a Meta campaign name and a utm_campaign value meet: trimmed,
+ * whitespace collapsed, case-folded. Merchants retype names by hand as often
+ * as they use `{{campaign.name}}`, and "Summer  Sale" vs "summer sale" is the
+ * same campaign to them. */
+export function campaignNameKey(name: string): string {
+  return name.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/** UTM.1 — spend per platform-recorded order for one campaign, in the spend's
+ * own currency. Null when unanswerable (no orders) — never 0.00 or ∞. */
+export function campaignCostPerOrder(spend: string, orders: number): string | null {
+  if (!Number.isFinite(orders) || orders <= 0) return null;
+  return toString(div(money(spend), count(orders)), 2);
+}
+
+const localDay = (d: Date): string =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** SP.1 — the screen's window, as the DATE-column filter it means.
+ *
+ * Spend rows sit in `@db.Date` columns (a calendar day, stored as that day's
+ * UTC midnight by the sync). The screen's window is a pair of INSTANTS
+ * bounded at the server's local midnights, and handing those instants to a
+ * date filter let Postgres cast them to dates in UTC. Two errors followed:
+ *   - an open window ends at now+1ms, whose UTC date is (at most hours) today,
+ *     and `date < today` dropped TODAY's spend from every open window — the
+ *     "today" tile could only ever read zero;
+ *   - east of UTC, local midnight is the previous UTC evening, so `since`
+ *     cast back a day and "yesterday" also counted the day before it.
+ * So the bounds are named as the local calendar days the window covers —
+ * first day through last day, inclusive — and passed as those days' UTC
+ * midnights, which a date column compares exactly. */
+export function spendDateWindow(range: { readonly since: Date; readonly until: Date }): {
+  gte: Date;
+  lte: Date;
+} {
+  const first = localDay(range.since);
+  const last = localDay(new Date(range.until.getTime() - 1));
+  return {
+    gte: new Date(`${first}T00:00:00.000Z`),
+    lte: new Date(`${last}T00:00:00.000Z`),
+  };
+}
 
 interface SpendClient {
   adAccount: {
@@ -150,8 +199,9 @@ export async function adSpendPanel(
     };
   }
 
+  const spendDays = spendDateWindow(range);
   const stored = await db.adSpendDaily.findMany({
-    where: { adAccountId: account.id, date: { gte: range.since, lt: range.until } },
+    where: { adAccountId: account.id, date: spendDays },
     select: { date: true, spend: true, currency: true, impressions: true, clicks: true, linkClicks: true, metaPurchases: true, metaPurchaseValue: true },
     orderBy: { date: "asc" },
   });
@@ -193,7 +243,7 @@ export async function adSpendPanel(
    * the top six — a screen list, not an export. Number() here is for the
    * share RATIO only; every displayed figure keeps the exact string. */
   const campaignStored = await db.adSpendCampaignDaily.findMany({
-    where: { adAccountId: account.id, date: { gte: range.since, lt: range.until } },
+    where: { adAccountId: account.id, date: spendDays },
     select: { campaignId: true, campaignName: true, spend: true, clicks: true },
   });
   const byCampaign = new Map<string, { name: string; spend: Money; clicks: number }>();
@@ -212,6 +262,14 @@ export async function adSpendPanel(
     clicks: c.clicks,
     share: maxSpend > 0 ? (Number(toString(c.spend, 2)) / maxSpend) * 100 : 0,
   }));
+  const spendByName = new Map<string, Money>();
+  for (const c of byCampaign.values()) {
+    const key = campaignNameKey(c.name);
+    spendByName.set(key, add(spendByName.get(key) ?? ZERO, c.spend));
+  }
+  const spendByCampaignName = Object.fromEntries(
+    [...spendByName].map(([key, value]) => [key, toString(value, 2)]),
+  );
   /* Fakes in the suite may omit the reach columns entirely; undefined and
    * null both read as "no reach stored". */
   const reachPeople = account.reach ?? null;
@@ -240,6 +298,7 @@ export async function adSpendPanel(
     metaPurchases: summary.metaPurchases,
     metaRoas: roas === null ? null : toString(roas, 2),
     campaigns,
+    spendByCampaignName,
     reach: reachPeople === null
       ? null
       : {

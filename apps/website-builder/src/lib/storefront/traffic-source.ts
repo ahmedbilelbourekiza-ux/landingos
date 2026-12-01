@@ -60,6 +60,12 @@ const UTM_ALIASES: Record<string, SourceChannel> = {
   fb: "facebook",
   meta: "facebook",
   messenger: "facebook",
+  /* UTM.1 — Meta's `{{site_source_name}}` emits fb | ig | msg | an. Messenger
+   * and Audience Network placements are bought through the same Meta ad
+   * account as Facebook, so they count where its spend counts. */
+  msg: "facebook",
+  an: "facebook",
+  audience_network: "facebook",
   instagram: "instagram",
   ig: "instagram",
   tiktok: "tiktok",

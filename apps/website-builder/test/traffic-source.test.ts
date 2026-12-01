@@ -16,6 +16,8 @@ describe('explicit utm_source wins, and unknown values stay honest', () => {
   test('the aliases platforms actually emit map to their channel', () => {
     for (const [utm, channel] of [
       ['facebook', 'facebook'], ['fb', 'facebook'], ['meta', 'facebook'],
+      // UTM.1 — the rest of Meta's {{site_source_name}} vocabulary.
+      ['msg', 'facebook'], ['an', 'facebook'],
       ['ig', 'instagram'], ['instagram', 'instagram'],
       ['tiktok', 'tiktok'], ['tt', 'tiktok'],
       ['google', 'google'], ['adwords', 'google'],

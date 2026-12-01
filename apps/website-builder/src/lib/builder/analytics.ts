@@ -177,6 +177,81 @@ export interface ChannelRow {
   orders: number;
 }
 
+/* UTM.1 — the campaign breakdown: views and orders per tagged ad link.
+ *
+ * Keyed on the RAW utm_campaign / utm_content strings, exactly as the ad link
+ * carried them — with Ads Manager's `{{campaign.name}}` / `{{ad.name}}` that
+ * is Meta's own names, which is what lets the screen join spend onto a row.
+ * `ad` is null for a campaign link without utm_content (still a real row: the
+ * campaign was tagged, the creative was not). Untagged traffic is absent here
+ * on purpose — it already has its channel row; folding it into a "(none)"
+ * campaign would make the tagged share unreadable. */
+export interface CampaignAdRow {
+  ad: string | null;
+  views: number;
+  orders: number;
+}
+
+export interface CampaignRow {
+  campaign: string;
+  views: number;
+  orders: number;
+  ads: CampaignAdRow[];
+}
+
+/** Screen bounds — a table, not an export. The values come from anonymous
+ * URLs, so the count is bounded here rather than trusted. */
+export const CAMPAIGN_ROWS_MAX = 25;
+export const CAMPAIGN_ADS_MAX = 15;
+
+interface CampaignGroup {
+  utmCampaign: string | null;
+  utmContent: string | null;
+  _count: { _all: number };
+}
+
+/** Pure: two groupBy results (views, orders) → campaign rows with their ads.
+ * Exported so the suite pins the merge without a database. Ranked by orders
+ * first (what the table is read FOR), then views. */
+export function mergeCampaignGroups(
+  viewGroups: readonly CampaignGroup[],
+  orderGroups: readonly CampaignGroup[],
+): CampaignRow[] {
+  const campaigns = new Map<string, Map<string | null, CampaignAdRow>>();
+  const bucket = (g: CampaignGroup): CampaignAdRow | null => {
+    const campaign = g.utmCampaign?.trim();
+    if (!campaign) return null;
+    const ad = g.utmContent?.trim() || null;
+    let ads = campaigns.get(campaign);
+    if (!ads) campaigns.set(campaign, (ads = new Map()));
+    let row = ads.get(ad);
+    if (!row) ads.set(ad, (row = { ad, views: 0, orders: 0 }));
+    return row;
+  };
+  for (const g of viewGroups) {
+    const row = bucket(g);
+    if (row) row.views += g._count._all;
+  }
+  for (const g of orderGroups) {
+    const row = bucket(g);
+    if (row) row.orders += g._count._all;
+  }
+  const rank = (a: { views: number; orders: number }, b: { views: number; orders: number }) =>
+    b.orders - a.orders || b.views - a.views;
+  return [...campaigns.entries()]
+    .map(([campaign, ads]) => {
+      const list = [...ads.values()].sort(rank);
+      return {
+        campaign,
+        views: list.reduce((n, r) => n + r.views, 0),
+        orders: list.reduce((n, r) => n + r.orders, 0),
+        ads: list.slice(0, CAMPAIGN_ADS_MAX),
+      };
+    })
+    .sort((a, b) => rank(a, b) || a.campaign.localeCompare(b.campaign))
+    .slice(0, CAMPAIGN_ROWS_MAX);
+}
+
 /** BH.2 — per-page behavior aggregates, over MEASURED views only (a view is
  * measured when its exit flush landed: activeMs non-null; the collector
  * always sends it when armed). Pages with zero measured views are absent —
@@ -211,6 +286,8 @@ export interface StorefrontAnalytics {
   };
   byPage: PageTrafficRow[];
   byChannel: ChannelRow[];
+  /** UTM.1 — tagged ad links only; empty until links carry utm_campaign. */
+  byCampaign: CampaignRow[];
   behaviorByPage: PageBehaviorRow[];
   /* TS.3 — the drafts funnel per landing page (started / left a phone),
    * windowed like everything else. Until now this pair was computed only for
@@ -341,6 +418,22 @@ export async function storefrontAnalytics(
   }));
   byChannel.sort((a, b) => b.views - a.views || b.orders - a.orders);
 
+  /* UTM.1 — views and orders per tagged campaign/ad, same window, still
+   * sequential on the one connection. Rows without utm_campaign never reach
+   * the grouping. */
+  const taggedWhere = { ...inWindow, utmCampaign: { not: null } };
+  const campaignViewGroups = await db.storefrontVisit.groupBy({
+    by: ["utmCampaign", "utmContent"],
+    where: taggedWhere,
+    _count: { _all: true },
+  });
+  const campaignOrderGroups = await db.salesOrder.groupBy({
+    by: ["utmCampaign", "utmContent"],
+    where: taggedWhere,
+    _count: { _all: true },
+  });
+  const byCampaign = mergeCampaignGroups(campaignViewGroups, campaignOrderGroups);
+
   /* BH.2 — behavior, still sequential on the one connection. `measured` is
    * the denominator for every rate the screen shows, so it is counted from
    * the same predicate every sum uses (activeMs non-null), never inferred. */
@@ -460,6 +553,7 @@ export async function storefrontAnalytics(
     },
     byPage,
     byChannel,
+    byCampaign,
     behaviorByPage,
     draftsByPage,
     faqOpensByPage,

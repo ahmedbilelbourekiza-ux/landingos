@@ -348,6 +348,8 @@ export async function POST(
                      views were attributed with, so an order can never name a
                      campaign its session did not carry. */
                   utmCampaign: input.visitSource.utmCampaign ?? null,
+                  /* UTM.1 — the ad (creative) inside that campaign. */
+                  utmContent: input.visitSource.utmContent ?? null,
                 };
               })()
             : {}),

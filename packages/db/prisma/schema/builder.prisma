@@ -525,6 +525,10 @@ model SalesOrder {
    * bundle the views were attributed with. Null until ad links carry
    * utm_campaign (Ads Manager tagging — operational, not retroactive). */
   utmCampaign   String?
+  /* UTM.1 — the ad snapshot (utm_content, `{{ad.name}}` in Ads Manager),
+   * from the same bundle, so the analytics screen can say which creative
+   * inside a campaign sold — not only which campaign. */
+  utmContent    String?
 
   /* SEC.11 — the idempotency key for ONE intended purchase.
    *

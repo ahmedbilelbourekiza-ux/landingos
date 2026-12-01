@@ -44,7 +44,11 @@ import {
   ANALYTICS_PERIODS,
   CHANNEL_BRANDS,
 } from "@/lib/builder/analytics";
-import { adSpendPanel } from "@/lib/builder/ad-spend-panel";
+import {
+  adSpendPanel,
+  campaignCostPerOrder,
+  campaignNameKey,
+} from "@/lib/builder/ad-spend-panel";
 import { pruneExpiredVisits } from "@/lib/storefront/visit-retention";
 import { INSIGHT_MIN_VIEWS, type InsightRecommendationData } from "@/lib/landing/ai-insight";
 /* TR.1 — the screen's judgement layer, kept pure and out here so it can be
@@ -1586,6 +1590,134 @@ export default async function BuilderAnalyticsScreen({
           })()}
         />
       </Section>
+
+      {/* UTM.1 — which campaign, and which ad inside it, actually SOLD. Rows
+          come from tagged ad links only (utm_campaign / utm_content); spend is
+          joined by campaign name when the Meta account is synced, so the cost
+          per order reads beside the platform's own recorded orders. The
+          tagging string is printed while nothing is tagged — that string is
+          the whole setup. */}
+      {(() => {
+        const spendByName = adSpend.state === "ready" ? adSpend.spendByCampaignName : null;
+        const spendCurrency = adSpend.state === "ready" ? adSpend.currency : "";
+        const spendFor = (campaign: string): string | null =>
+          spendByName?.[campaignNameKey(campaign)] ?? null;
+        type Row = (typeof data.byCampaign)[number];
+        const conv = (orders: number, views: number) => {
+          const rate = conversionRate(orders, views);
+          return rate === null ? "—" : `${rate.toFixed(1)}%`;
+        };
+        return (
+          <Section
+            title={
+              <span className="flex items-center gap-1.5">
+                <Megaphone aria-hidden="true" className="size-4 text-muted-foreground" />
+                {t("builder.analytics.campaignsTitle")}
+              </span>
+            }
+            description={t("builder.analytics.campaignsIntro")}
+            testId="analytics-campaigns"
+          >
+            <div className="space-y-3">
+              <DataTable<Row>
+                testId="analytics-campaigns-table"
+                empty={t("builder.analytics.campaignsEmpty")}
+                rows={data.byCampaign}
+                rowKey={(row) => row.campaign}
+                expandLabel={t("builder.analytics.campaignsShowAds")}
+                rowDetail={(row) =>
+                  row.ads.length === 0 ? null : (
+                    <ul className="space-y-1 text-sm" data-testid="analytics-campaign-ads">
+                      {row.ads.map((ad) => (
+                        <li key={ad.ad ?? "-"} className="flex items-center gap-3">
+                          <span className="min-w-0 flex-1 truncate">
+                            {ad.ad ?? (
+                              <span className="text-muted-foreground">
+                                {t("builder.analytics.campaignsNoAdTag")}
+                              </span>
+                            )}
+                          </span>
+                          <span className="tabular-nums text-muted-foreground" dir="ltr">
+                            {formatNumber(ad.views, locale)} {t("builder.analytics.views")}
+                          </span>
+                          <span className="tabular-nums" dir="ltr">
+                            {formatNumber(ad.orders, locale)} {t("builder.analytics.orders")}
+                          </span>
+                          <span className="w-14 text-end tabular-nums text-muted-foreground" dir="ltr">
+                            {conv(ad.orders, ad.views)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )
+                }
+                columns={[
+                  {
+                    id: "campaign",
+                    header: t("builder.analytics.colCampaign"),
+                    cell: (row) => <span className="font-medium">{row.campaign}</span>,
+                  },
+                  {
+                    id: "views",
+                    header: t("builder.analytics.colViews"),
+                    align: "end",
+                    numeric: true,
+                    cell: (row) => formatNumber(row.views, locale),
+                  },
+                  {
+                    id: "orders",
+                    header: t("builder.analytics.colOrders"),
+                    align: "end",
+                    numeric: true,
+                    cell: (row) => formatNumber(row.orders, locale),
+                  },
+                  {
+                    id: "conv",
+                    header: t("builder.analytics.colConversion"),
+                    align: "end",
+                    numeric: true,
+                    cell: (row) => conv(row.orders, row.views),
+                  },
+                  ...(spendByName
+                    ? [
+                        {
+                          id: "spend",
+                          header: t("builder.analytics.colSpend"),
+                          align: "end" as const,
+                          numeric: true,
+                          cell: (row: Row) => {
+                            const spend = spendFor(row.campaign);
+                            return spend === null ? "—" : `${spend} ${spendCurrency}`;
+                          },
+                        },
+                        {
+                          id: "cpo",
+                          header: t("builder.analytics.colCostPerOrder"),
+                          align: "end" as const,
+                          numeric: true,
+                          cell: (row: Row) => {
+                            const spend = spendFor(row.campaign);
+                            const cpo = spend === null ? null : campaignCostPerOrder(spend, row.orders);
+                            return cpo === null ? "—" : `${cpo} ${spendCurrency}`;
+                          },
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+              <div className="text-xs text-muted-foreground" data-testid="analytics-campaigns-howto">
+                <p>{t("builder.analytics.campaignsHowTo")}</p>
+                <code
+                  className="mt-1 block overflow-x-auto rounded bg-muted px-2 py-1 font-mono text-[11px] text-foreground"
+                  dir="ltr"
+                >
+                  {"utm_source=facebook&utm_medium=paid&utm_campaign={{campaign.name}}&utm_content={{ad.name}}"}
+                </code>
+              </div>
+            </div>
+          </Section>
+        );
+      })()}
 
       {/* =====================================================================
           WM.1 — WHERE THE ORDERS GO. Real OpenStreetMap wilaya boundaries

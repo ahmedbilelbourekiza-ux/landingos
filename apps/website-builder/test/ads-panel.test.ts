@@ -212,3 +212,62 @@ describe('the order side counts BOTH Meta placements', () => {
     assert.deepEqual(c.captured.orderWhere.createdAt, { gte: RANGE.since, lt: RANGE.until });
   });
 });
+
+/* -----------------------------------------------------------------------------
+ * SP.1 — the window reaches the DATE columns as the local days it covers.
+ *
+ * Instants handed to a `@db.Date` filter were cast to UTC dates: an open
+ * window's end (now+1ms) became `date < today`, so today's spend never
+ * showed, and east of UTC the start slid back a day. These pin the bounds as
+ * calendar days, whatever zone the suite runs in.
+ * -------------------------------------------------------------------------- */
+describe('SP.1 — spend windows are calendar days', async () => {
+  const { spendDateWindow } = await import('../src/lib/builder/ad-spend-panel.ts');
+  const { analyticsRange } = await import('../src/lib/builder/analytics.ts');
+  // 00:30 local on 1 Dec: the hour where local and UTC dates disagree in UTC+1.
+  const now = new Date(2026, 11, 1, 0, 30);
+  const iso = (d: Date) => d.toISOString();
+
+  test('today INCLUDES today — the open end is the current day, not before it', () => {
+    const w = spendDateWindow(analyticsRange({ range: 'today' }, now));
+    assert.equal(iso(w.gte), '2026-12-01T00:00:00.000Z');
+    assert.equal(iso(w.lte), '2026-12-01T00:00:00.000Z');
+  });
+
+  test('yesterday is exactly one day, never the day before it as well', () => {
+    const w = spendDateWindow(analyticsRange({ range: 'yesterday' }, now));
+    assert.equal(iso(w.gte), '2026-11-30T00:00:00.000Z');
+    assert.equal(iso(w.lte), '2026-11-30T00:00:00.000Z');
+  });
+
+  test('a week is seven calendar days ending today', () => {
+    const w = spendDateWindow(analyticsRange({ range: 'week' }, now));
+    assert.equal(iso(w.gte), '2026-11-25T00:00:00.000Z');
+    assert.equal(iso(w.lte), '2026-12-01T00:00:00.000Z');
+  });
+
+  test('a custom range keeps both picked days', () => {
+    const w = spendDateWindow(analyticsRange({ range: 'custom', from: '2026-11-20', to: '2026-11-22' }, now));
+    assert.equal(iso(w.gte), '2026-11-20T00:00:00.000Z');
+    assert.equal(iso(w.lte), '2026-11-22T00:00:00.000Z');
+  });
+
+  test('the panel filters BOTH spend tables with the day bounds', async () => {
+    const wheres: any[] = [];
+    const db = {
+      adAccount: {
+        findFirst: async () => ({
+          id: 'a1', name: 'Acct', accountId: 'act_1', currency: 'USD',
+          lastSyncedAt: new Date(), reach: null, frequency: null, reachDays: null,
+        }),
+      },
+      adSpendDaily: { findMany: async (a: any) => { wheres.push(a.where); return []; } },
+      adSpendCampaignDaily: { findMany: async (a: any) => { wheres.push(a.where); return []; } },
+      salesOrder: { count: async () => 0 },
+    };
+    const range = analyticsRange({ range: 'today' }, now);
+    await adSpendPanel(db as never, range, 'DZD');
+    assert.equal(wheres.length, 2);
+    for (const w of wheres) assert.deepEqual(w.date, spendDateWindow(range));
+  });
+});

@@ -2217,7 +2217,7 @@ describe('BH.4 — arrivals carry campaign detail and device class; orders snaps
       quantity: 1,
       shippingMethod: 'HOME',
       variantIds: [],
-      visitSource: { utmSource: 'facebook', utmCampaign: 'summer-launch-x' },
+      visitSource: { utmSource: 'facebook', utmCampaign: 'summer-launch-x', utmContent: 'video-a' },
     });
     assert.equal(r.status, 201, JSON.stringify(r.body));
     const order: any = await withTenant(tenantA, (db) =>
@@ -2225,6 +2225,8 @@ describe('BH.4 — arrivals carry campaign detail and device class; orders snaps
     );
     assert.equal(order.sourceChannel, 'facebook');
     assert.equal(order.utmCampaign, 'summer-launch-x');
+    // UTM.1 — the ad inside the campaign rides the same bundle.
+    assert.equal(order.utmContent, 'video-a');
 
     // No bundle, no campaign: null, never a guess.
     const r2 = await post(`/api/storefront/${slugA}/orders`, {
@@ -2242,5 +2244,16 @@ describe('BH.4 — arrivals carry campaign detail and device class; orders snaps
       (db as any).salesOrder.findUnique({ where: { id: r2.body.data.id } }),
     );
     assert.equal(order2.utmCampaign, null);
+    assert.equal(order2.utmContent, null);
+
+    // UTM.1 — and the screen's query reads it back per campaign/ad.
+    const { storefrontAnalytics, analyticsRange } = await import('../src/lib/builder/analytics.ts');
+    const analytics = await withTenant(tenantA, (db) =>
+      storefrontAnalytics(db, analyticsRange({ range: 'today' })),
+    );
+    const campaign = analytics.byCampaign.find((c) => c.campaign === 'summer-launch-x');
+    assert.ok(campaign, 'the tagged order forms a campaign row');
+    assert.ok(campaign!.orders >= 1);
+    assert.ok(campaign!.ads.some((a) => a.ad === 'video-a' && a.orders >= 1));
   });
 });
