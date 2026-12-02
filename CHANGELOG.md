@@ -10,6 +10,52 @@ touched, any **migration**, and any **risk**.
 
 ---
 
+## RF.1 — AI calls retry transient failures and can fall back to a second model
+
+**Branch `fix/ai-retry-fallback`, NOT DEPLOYED. Zero migrations, no env change.**
+
+**Why.** Dec 2026: the Traffic screen's Analyze answered `AI_UPSTREAM_ERROR
+"Provider error 503."` for two days — Google's "model overloaded". The cause
+on our side: `completeWithProvider` made exactly ONE request, so every
+transient capacity blip reached the merchant as a failure.
+
+**What.**
+- `lib/erp/ai-complete.ts` — `completeWithProvider` now retries the same
+  model on 408/429/500/502/503/504 and on a dropped connection (3 attempts,
+  jittered ~1s/~3s backoff, a provider's `Retry-After` honoured up to 10s),
+  then falls back to `fallbackModel` (2 attempts) when the last failure was
+  retryable, a timeout, or 404 (model retired). Never retried, never fallen
+  back: 400/401/403, SEC.7 refusals, non-JSON, truncated and empty answers.
+  Everything sits inside a 150s total budget. 429/503 that never clear now
+  answer `AI_PROVIDER_BUSY` (the screens say "overloaded, try again in a few
+  minutes"); other failures keep `AI_UPSTREAM_ERROR`. Error messages name
+  the attempts and models, never the key. `AiAnswer` gains `model`,
+  `attempts`, `usedFallback`.
+- `lib/platform/platform-ai.ts` — optional `fallbackModel` on the stored
+  credential (pre-RF.1 rows read as "no fallback") and
+  `platformCompletionConfig()`, now the ONE mapping the three spending
+  routes (analyze, generate, categories/suggest) use instead of three
+  hand-built copies.
+- Analyze stores the model that actually answered on `LandingInsight.model`.
+- `scripts/set-platform-ai-provider.ts` — `PLATFORM_AI_FALLBACK_MODEL`.
+- i18n `builder.newPage.ai.providerBusy` ×3, mapped on the Traffic screen
+  and the new-page screen.
+
+**Quota.** Unchanged: routes reserve one `AiUsageEvent` per merchant action
+before the call, however many provider requests it takes. Note the
+provider-side cost: Google counts each retried request against the key's
+own rate limits.
+
+**Tests.** `apps/website-builder/test/ai-retry.test.ts` NEW 16/0 (local stub
+provider, injected clock — no DB, no server); builder-ai 14/0 (pure half;
+e2e half needs the running server); i18n messages 22/0.
+
+**To use the fallback in production (the operator's step, after deploy):**
+re-run the install script with `PLATFORM_AI_FALLBACK_MODEL=<model>` — the
+retry half works without it.
+
+---
+
 ## CAPI.2 — server events name the page the shopper saw on a custom domain; one PageView per page — DEPLOYED 24 Oct 2026, live 15:23:28 UTC (`35cf03b`)
 
 > **The report:** a real Purchase from the honey page (`selliora1.com/
