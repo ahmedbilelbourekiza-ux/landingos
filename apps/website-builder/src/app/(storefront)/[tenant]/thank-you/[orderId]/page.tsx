@@ -11,6 +11,7 @@ import { PurchaseTracker } from "@/components/landing/tracking-scripts";
 import { ThemeProvider } from "@/components/landing/theme-provider";
 import { StorefrontTracking } from "@/components/landing/storefront-tracking";
 import { toThemeData } from "@/lib/landing/mappers";
+import { isFlaggedScore } from "@/lib/erp/fake-score";
 
 export const dynamic = "force-dynamic";
 
@@ -65,6 +66,10 @@ const loadOrder = cache(async (tenantId: string, orderId: string): Promise<any> 
             brand: { select: { name: true } },
           },
         },
+        // FO.1 — the fake-order score, when the tenant has the ERP.
+        // FO.2 — and whether it is an identical repeat (a group member that
+        // is not the group's first order).
+        fulfillment: { select: { id: true, fakeScore: true, repeatGroupId: true } },
       },
     }),
   ),
@@ -133,14 +138,22 @@ export default async function ThankYouPage({
         {/* The browser-side Purchase, keyed on the ORDER ID — the same dedup id
             the server-side conversion event carries, so ad platforms count this
             sale once however many of the two got through (LB.5). */}
-        <PurchaseTracker
-          orderId={order.id}
-          value={Number(order.totalPrice)}
-          currency={order.landingPage?.currency ?? tenant.currency}
-          contentId={order.landingPage?.id}
-          contentName={order.landingPage?.title}
-          quantity={order.quantity}
-        />
+        {/* FO.1 — not for an order the fake score flagged: the checkout
+            held back the server half by the same rule, and a browser-only
+            Purchase would still teach the ad platforms the wrong buyer.
+            FO.2 — nor for an identical repeat: the group's first order
+            already reported this purchase. */}
+        {isFlaggedScore(order.fulfillment?.fakeScore) ||
+        (order.fulfillment?.repeatGroupId && order.fulfillment.repeatGroupId !== order.fulfillment.id) ? null : (
+          <PurchaseTracker
+            orderId={order.id}
+            value={Number(order.totalPrice)}
+            currency={order.landingPage?.currency ?? tenant.currency}
+            contentId={order.landingPage?.id}
+            contentName={order.landingPage?.title}
+            quantity={order.quantity}
+          />
+        )}
         <h1 className="text-2xl font-semibold">شكراً لك، {order.customerName}</h1>
         <p className="mt-2 text-sm text-muted-foreground">
           تم استلام طلبك بنجاح. سنتصل بك قريباً لتأكيده.

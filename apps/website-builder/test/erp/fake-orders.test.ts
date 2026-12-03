@@ -1,0 +1,528 @@
+import { describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer, type Server } from 'node:http';
+
+import { withTenant } from '@landingos/db';
+import { SESSION_COOKIE } from '@landingos/auth';
+
+import {
+  skip, uid, phone, makeTenant, makeMember, makeAgent, slugOf,
+  storefront, draftToken, cleanup, BASE,
+  contractTest as test,
+  type Storefront, type Caller,
+} from './helpers.ts';
+import {
+  scoreFakeOrder,
+  foldText,
+  signalsFrom,
+  isFlaggedScore,
+  fakePercent,
+  FAKE_SCORE_FLAG,
+  FAKE_POINTS,
+  type OrderIdentity,
+} from '../../src/lib/erp/fake-score.ts';
+import { repeatKeyOf, type RepeatIdentity } from '../../src/lib/erp/repeat-orders.ts';
+
+/* =============================================================================
+ * test/erp/fake-orders.test.ts — FO.1.
+ *
+ * The behaviour under test: one device placing orders under a changing name,
+ * phone or address is scored, and at FAKE_SCORE_FLAG the order lands in Fake
+ * orders and its Purchase is held back from the ad platforms. The first order
+ * from a device is always normal. A shared connection on its own, or a repeat
+ * with the same details, is never a signal. Nothing is ever refused by this.
+ *
+ * The SEC.12 limits are switched off in the end-to-end half so they cannot
+ * refuse an order the score is meant to see; their own suite covers them.
+ * ========================================================================== */
+
+/* -----------------------------------------------------------------------------
+ * Pure — no server, no database.
+ * -------------------------------------------------------------------------- */
+
+const base: OrderIdentity = {
+  customerName: 'Ahmed Benali',
+  phone: '0555123456',
+  wilaya: 'Oran',
+  baladia: 'Bir El Djir',
+  address: '12 rue des Oliviers',
+  ipHash: 'net-a',
+};
+const codes = (v: { signals: readonly { code: string }[] }) => v.signals.map((s) => s.code).sort();
+
+describe('FO.1 pure — the score', () => {
+  test('the first order from a device is never scored', () => {
+    const v = scoreFakeOrder(base, []);
+    assert.equal(v.score, 0);
+    assert.equal(v.flagged, false);
+  });
+
+  test('a repeat with the same details is a normal repeat, spelling noise included', () => {
+    const v = scoreFakeOrder(
+      { ...base, customerName: '  ahmed   BENALI ', address: '12, Rue des oliviers' },
+      [base],
+    );
+    assert.equal(v.score, 0);
+    assert.deepEqual(v.signals, []);
+  });
+
+  test('the same connection alone is not a signal', () => {
+    // Same device and connection, nothing about the person changed.
+    assert.equal(scoreFakeOrder({ ...base }, [base, base]).score, 0);
+  });
+
+  test('a new phone AND a new name on one device is flagged', () => {
+    const v = scoreFakeOrder(
+      { ...base, customerName: 'Karim Saidi', phone: '0661987654', ipHash: 'net-b' },
+      [base],
+    );
+    assert.deepEqual(codes(v), ['name', 'phone']);
+    assert.equal(v.score, FAKE_POINTS.phone + FAKE_POINTS.name);
+    assert.equal(v.flagged, true);
+  });
+
+  test('one changed detail does not flag on its own, even with the same connection', () => {
+    const phoneOnly = scoreFakeOrder({ ...base, phone: '0661987654' }, [base]);
+    assert.deepEqual(codes(phoneOnly), ['connection', 'phone']);
+    assert.equal(phoneOnly.score, 45);
+    assert.equal(phoneOnly.flagged, false, 'a second SIM is not sabotage');
+
+    const nameOnly = scoreFakeOrder({ ...base, customerName: 'Fatima Benali', ipHash: null }, [base]);
+    assert.equal(nameOnly.score, FAKE_POINTS.name);
+    assert.equal(nameOnly.flagged, false, 'a parcel for a relative is not sabotage');
+  });
+
+  test('the third order from a changing device crosses the line', () => {
+    const second = { ...base, phone: '0661987654' };
+    const v = scoreFakeOrder({ ...base, phone: '0770111222' }, [base, second]);
+    assert.deepEqual(codes(v), ['connection', 'phone', 'repeat']);
+    assert.equal(v.score, 55);
+    assert.equal(v.flagged, true);
+  });
+
+  test('a new street in the same commune counts less than a new commune', () => {
+    const street = scoreFakeOrder({ ...base, address: '7 boulevard Front de Mer', ipHash: null }, [base]);
+    assert.deepEqual(codes(street), ['street']);
+    const place = scoreFakeOrder({ ...base, wilaya: 'Blida', baladia: 'Boufarik', ipHash: null }, [base]);
+    assert.deepEqual(codes(place), ['place']);
+    assert.ok(place.score > street.score);
+  });
+
+  test('switching back to a number already used on the device is not a new phone', () => {
+    const second = { ...base, phone: '0661987654' };
+    const v = scoreFakeOrder({ ...base }, [base, second]);
+    assert.equal(v.score, 0);
+  });
+
+  test('everything changed scores high and is capped at 100', () => {
+    const v = scoreFakeOrder(
+      { customerName: 'X Y', phone: '0699000000', wilaya: 'Alger', baladia: 'Bab Ezzouar', address: 'cité 5', ipHash: 'net-a' },
+      [base, base],
+    );
+    assert.equal(v.score, 100);
+    assert.deepEqual(codes(v), ['connection', 'name', 'phone', 'place', 'repeat']);
+  });
+
+  test('Arabic spelling variants fold together', () => {
+    assert.equal(foldText('أحمد'), foldText('احمد'));
+    assert.equal(foldText('فاطمة'), foldText('فاطمه'));
+    assert.equal(foldText('مُحَمَّد'), foldText('محمد'));
+  });
+
+  test('stored signals are read back defensively', () => {
+    assert.deepEqual(signalsFrom(null), []);
+    assert.deepEqual(signalsFrom([{ code: 'phone', points: 35 }, { code: 'nope', points: 1 }, 'x']), [
+      { code: 'phone', points: 35 },
+    ]);
+    assert.equal(isFlaggedScore(null), false);
+    assert.equal(isFlaggedScore(FAKE_SCORE_FLAG - 1), false);
+    assert.equal(isFlaggedScore(FAKE_SCORE_FLAG), true);
+  });
+});
+
+describe('FO.2 pure — the fake percentage', () => {
+  const o = (patch: Partial<OrderIdentity>): OrderIdentity => ({ ...base, ...patch });
+
+  test('nothing changed is 0%, and one order has nothing to compare', () => {
+    assert.equal(fakePercent([base]), 0);
+    assert.equal(fakePercent([base, o({}), o({ customerName: 'AHMED  benali' })]), 0);
+  });
+
+  test('only the phone changed on order 2 is about 10%', () => {
+    assert.equal(fakePercent([base, o({ phone: '0661987654' })]), 10);
+  });
+
+  test('another new phone on order 3 pushes it much higher', () => {
+    const p = fakePercent([base, o({ phone: '0661987654' }), o({ phone: '0770111222' })]);
+    assert.equal(p, 45);
+  });
+
+  test('name and location changing raise it further', () => {
+    const phoneName = fakePercent([base, o({ phone: '0661987654', customerName: 'Karim' })]);
+    assert.equal(phoneName, 40);
+    const twoPhonesAndName = fakePercent([
+      base, o({ phone: '0661987654' }), o({ phone: '0770111222', customerName: 'Karim' }),
+    ]);
+    assert.ok(twoPhonesAndName > 45, `got ${twoPhonesAndName}`);
+  });
+
+  test('everything changed but the device is about 95%, and never more', () => {
+    const all = o({ phone: '0661987654', customerName: 'Karim', wilaya: 'Blida', baladia: 'Boufarik' });
+    assert.equal(fakePercent([base, all]), 95);
+    const worse = [base, all, o({ phone: '0699', customerName: 'Z', wilaya: 'Alger', baladia: 'Kouba' })];
+    assert.equal(fakePercent(worse), 95);
+  });
+});
+
+describe('FO.2 pure — the repeat key', () => {
+  const order: RepeatIdentity = {
+    customerName: 'Ahmed Benali', phone: '0555123456', wilaya: 'Oran', baladia: 'Bir El Djir',
+    address: '12 rue des Oliviers', landingPageId: 'page-1',
+    variants: [{ name: 'Size', value: 'M' }],
+  };
+
+  test('the same order typed slightly differently has the same key', () => {
+    assert.equal(
+      repeatKeyOf(order),
+      repeatKeyOf({ ...order, customerName: ' ahmed  BENALI', address: '12, Rue des oliviers' }),
+    );
+  });
+
+  test('any real difference — person, place, product or option — is a different key', () => {
+    const k = repeatKeyOf(order);
+    assert.notEqual(k, repeatKeyOf({ ...order, phone: '0661987654' }));
+    assert.notEqual(k, repeatKeyOf({ ...order, customerName: 'Karim' }));
+    assert.notEqual(k, repeatKeyOf({ ...order, baladia: 'Es Senia' }));
+    assert.notEqual(k, repeatKeyOf({ ...order, address: '7 boulevard X' }));
+    assert.notEqual(k, repeatKeyOf({ ...order, landingPageId: 'page-2' }));
+    assert.notEqual(k, repeatKeyOf({ ...order, variants: [{ name: 'Size', value: 'L' }] }));
+  });
+});
+
+/* -----------------------------------------------------------------------------
+ * End to end — the real checkout, a Meta stub, the console screen.
+ * -------------------------------------------------------------------------- */
+
+const STUB_PORT = Number(process.env.TRACKING_STUB_PORT ?? 48790);
+let stub: Server | null = null;
+const metaEventIds: string[] = [];
+
+let tenantId = '';
+let slug = '';
+let shop: Storefront;
+let manager: Caller;
+let agent: Caller;
+
+async function configure(settings: Record<string, unknown>) {
+  await withTenant(tenantId, async (db) => {
+    for (const [key, value] of Object.entries(settings)) {
+      await db.productSetting.upsert({
+        where: { tenantId_product_key: { tenantId, product: 'erp', key } },
+        create: { tenantId, product: 'erp', key, value: value as never },
+        update: { value: value as never },
+      });
+    }
+  });
+}
+
+async function order(o: {
+  device?: string; name: string; phone: string; ip?: string; address?: string;
+}) {
+  const res = await fetch(`${BASE}/api/storefront/${slug}/orders`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(o.ip ? { 'cf-connecting-ip': o.ip } : {}) },
+    body: JSON.stringify({
+      landingPageId: shop.page.id,
+      customerName: o.name,
+      phone: o.phone,
+      wilayaId: shop.wilaya.id,
+      baladiaName: shop.baladiaName,
+      address: o.address ?? '12 Rue de Test',
+      quantity: 1,
+      shippingMethod: 'HOME',
+      draftToken: draftToken(),
+      ...(o.device ? { deviceToken: o.device } : {}),
+    }),
+  });
+  return { status: res.status, body: await res.json().catch(() => null) };
+}
+
+const erpRow = (salesOrderId: string) =>
+  withTenant(tenantId, (db) =>
+    db.fulfillmentOrder.findUnique({
+      where: { salesOrderId },
+      select: { fakeScore: true, fakeSignals: true, fakeReview: true, classification: true },
+    }),
+  );
+
+const html = async (path: string, token?: string) => {
+  const res = await fetch(BASE + path, {
+    redirect: 'manual',
+    headers: token ? { cookie: `${SESSION_COOKIE}=${token}; locale=en` } : {},
+  });
+  return { status: res.status, body: await res.text() };
+};
+
+/** Does the thank-you page carry the browser Purchase for this order? */
+const firesBrowserPurchase = async (orderId: string) => {
+  const page = await html(`/${slug}/thank-you/${orderId}`);
+  assert.equal(page.status, 200);
+  return new RegExp(`orderId\\\\?"\\s*:\\s*\\\\?"${orderId}`).test(page.body);
+};
+
+const sawMetaPurchase = async (orderId: string, ms: number) => {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    if (metaEventIds.includes(orderId)) return true;
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  return metaEventIds.includes(orderId);
+};
+
+before(async () => {
+  if (skip) return;
+
+  stub = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      try {
+        const body = JSON.parse(raw);
+        for (const e of body?.data ?? []) {
+          if (e?.event_name === 'Purchase' && e.event_id) metaEventIds.push(String(e.event_id));
+        }
+      } catch { /* not ours */ }
+      res.statusCode = 200;
+      res.end('{"ok":true}');
+    });
+  });
+  await new Promise<void>((resolve, reject) => {
+    stub!.once('error', reject);
+    stub!.listen(STUB_PORT, '127.0.0.1', resolve);
+  }).catch(() => { stub = null; });
+
+  tenantId = await makeTenant('fake', ['product.erp', 'product.website-builder']);
+  manager = await makeMember(tenantId, { role: 'OWNER', jobRole: 'both' });
+  agent = await makeAgent(tenantId, 'both');
+  slug = await slugOf(tenantId);
+  shop = await storefront(tenantId);
+  await configure({
+    orderAbuseDeviceMode: 'off',
+    orderAbuseNetworkMode: 'off',
+    orderAbusePhoneMode: 'off',
+  });
+
+  // A Meta pixel ticked on the page, so the server half has somewhere to go.
+  const created = await manager.api('POST', '/api/platform/integrations/tracking', {
+    provider: 'meta', label: 'FO pixel', publicId: '999888777666', serverToken: 'EAAB-fo-token',
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  await withTenant(tenantId, (db) =>
+    (db as any).landingPage.update({
+      where: { id: shop.page.id },
+      data: { trackingIntegrationIds: [created.body.data.id] },
+    }),
+  );
+});
+
+after(async () => {
+  if (skip) return;
+  if (stub) await new Promise<void>((resolve) => stub!.close(() => resolve()));
+  await cleanup();
+});
+
+describe('FO.1 end to end — checkout, Meta, the Fake orders screen', () => {
+  const device = `dev-${uid()}`;
+  const first = { name: `Ahmed ${uid()}`, phone: phone() };
+  let firstId = '';
+  let secondId = '';
+
+  test('the first order from a device is normal and reaches Meta', async (t) => {
+    if (!stub) return t.skip(`tracking stub port ${STUB_PORT} is busy`);
+    const r = await order({ device, ...first, ip: '41.200.0.10' });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    firstId = r.body.data.id;
+
+    const row = await erpRow(firstId);
+    assert.equal(row?.fakeScore ?? null, null, 'nothing to compare with yet');
+    assert.equal(await sawMetaPurchase(firstId, 8000), true, 'the server Purchase went out');
+    assert.equal(await firesBrowserPurchase(firstId), true, 'the browser Purchase renders');
+  });
+
+  test('a new name, phone and address on the same device is accepted, flagged and held back', async (t) => {
+    if (!stub) return t.skip(`tracking stub port ${STUB_PORT} is busy`);
+    const r = await order({
+      device, name: `Karim ${uid()}`, phone: phone(), ip: '41.200.0.10', address: '99 Avenue Ailleurs',
+    });
+    assert.equal(r.status, 201, 'never refused by the score');
+    secondId = r.body.data.id;
+
+    const row = await erpRow(secondId);
+    assert.ok(isFlaggedScore(row?.fakeScore), `scored ${row?.fakeScore}`);
+    /* The connection is only known when the server trusts the test's
+     * cf-connecting-ip (SEC.10); a harness that does not records no ipHash,
+     * and then the supporting signal is correctly absent. */
+    const sale = (await withTenant(tenantId, (db) =>
+      (db as any).salesOrder.findUnique({ where: { id: secondId }, select: { ipHash: true } }),
+    )) as { ipHash: string | null };
+    assert.deepEqual(
+      signalsFrom(row?.fakeSignals).map((s) => s.code).sort(),
+      sale.ipHash ? ['connection', 'name', 'phone', 'street'] : ['name', 'phone', 'street'],
+    );
+    assert.equal(await sawMetaPurchase(secondId, 3000), false, 'no server Purchase for a flagged order');
+    assert.equal(await firesBrowserPurchase(secondId), false, 'no browser Purchase either');
+  });
+
+  test('another device on the same connection with its own details is a different customer', async () => {
+    const r = await order({ device: `dev-${uid()}`, name: `Sara ${uid()}`, phone: phone(), ip: '41.200.0.10' });
+    assert.equal(r.status, 201);
+    const row = await erpRow(r.body.data.id);
+    assert.equal(row?.fakeScore ?? null, null);
+  });
+
+  test('no device marker means no score, whatever the connection', async () => {
+    const r = await order({ name: `Nadia ${uid()}`, phone: phone(), ip: '41.200.0.10' });
+    assert.equal(r.status, 201);
+    assert.equal((await erpRow(r.body.data.id))?.fakeScore ?? null, null);
+  });
+
+  test('the manager sees one card with every order from the device, first one included', async () => {
+    const page = await html('/console/erp/fake-orders', manager.token);
+    assert.equal(page.status, 200);
+    assert.ok(page.body.includes(`data-device="${device}"`), 'the device has a card');
+    assert.ok(page.body.includes(first.name), 'the first order is on the card');
+    assert.ok(page.body.includes(first.phone));
+    assert.ok(page.body.includes('data-signal="phone"'));
+    assert.ok(page.body.includes('data-held="true"') && page.body.includes('data-held="false"'));
+  });
+
+  test('an agent sees no cards and cannot answer one', async () => {
+    const page = await html('/console/erp/fake-orders', agent.token);
+    assert.equal(page.status, 200);
+    assert.ok(page.body.includes('fake-orders-managers-only'));
+    assert.ok(!page.body.includes(`data-device="${device}"`));
+
+    const r = await agent.api('POST', '/api/erp/fake-orders/verdict', { deviceToken: device, verdict: 'fake' });
+    assert.equal(r.status, 403);
+  });
+
+  test('"Confirmed fake" marks every order from the device and closes the card', async () => {
+    const bad = await manager.api('POST', '/api/erp/fake-orders/verdict', { deviceToken: device, verdict: 'maybe' });
+    assert.equal(bad.status, 422);
+
+    const r = await manager.api('POST', '/api/erp/fake-orders/verdict', { deviceToken: device, verdict: 'fake' });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.data.orders, 2);
+
+    for (const id of [firstId, secondId]) {
+      const row = await erpRow(id);
+      assert.equal(row?.fakeReview, 'fake');
+      assert.equal(row?.classification, 'fake', 'the existing fake mark every report reads');
+    }
+    const page = await html('/console/erp/fake-orders', manager.token);
+    assert.ok(!page.body.includes(`data-device="${device}"`), 'an answered card is gone');
+  });
+
+  test('a repeat with the first order\'s exact details is not fake, and not reported twice', async (t) => {
+    if (!stub) return t.skip(`tracking stub port ${STUB_PORT} is busy`);
+    const r = await order({ device, ...first, ip: '41.200.0.10' });
+    assert.equal(r.status, 201);
+    const row = await erpRow(r.body.data.id);
+    assert.equal(row?.fakeScore ?? 0, 0);
+    assert.equal(await sawMetaPurchase(r.body.data.id, 3000), false, 'FO.2 — an identical repeat is held back');
+    assert.equal(await firesBrowserPurchase(r.body.data.id), false);
+  });
+
+  test('the card shows a fake percentage', async () => {
+    const d = `dev-${uid()}`;
+    await order({ device: d, name: `Rami ${uid()}`, phone: phone() });
+    await order({ device: d, name: `Lina ${uid()}`, phone: phone(), address: 'Cité 5' });
+    const page = await html('/console/erp/fake-orders', manager.token);
+    const card = page.body.slice(page.body.indexOf(`data-device="${d}"`));
+    const m = card.match(/data-percent="(\d+)"/);
+    assert.ok(m, 'the card carries a percentage');
+    // New phone + new name + new street: 10 + 15 + 5 + all-three bonus 55.
+    assert.equal(Number(m![1]), 85);
+    await manager.api('POST', '/api/erp/fake-orders/verdict', { deviceToken: d, verdict: 'real' });
+  });
+
+  test('"Real customer" closes a card without touching the fake mark', async () => {
+    const other = `dev-${uid()}`;
+    await order({ device: other, name: `Yacine ${uid()}`, phone: phone() });
+    const flagged = await order({ device: other, name: `Omar ${uid()}`, phone: phone() });
+    assert.ok(isFlaggedScore((await erpRow(flagged.body.data.id))?.fakeScore));
+
+    const r = await manager.api('POST', '/api/erp/fake-orders/verdict', { deviceToken: other, verdict: 'real' });
+    assert.equal(r.status, 200);
+    const row = await erpRow(flagged.body.data.id);
+    assert.equal(row?.fakeReview, 'real');
+    assert.equal(row?.classification ?? '', '');
+  });
+});
+
+/* -----------------------------------------------------------------------------
+ * FO.2 — identical repeats fold into one entry in the order list.
+ * -------------------------------------------------------------------------- */
+
+const groupOf = (salesOrderId: string) =>
+  withTenant(tenantId, (db) =>
+    db.fulfillmentOrder.findUnique({
+      where: { salesOrderId },
+      select: { id: true, repeatGroupId: true, repeatCollapsed: true, fakeScore: true, fakeReview: true },
+    }),
+  );
+
+describe('FO.2 end to end — identical repeats', () => {
+  const same = { name: `Repeat ${uid()}`, phone: phone(), address: '5 rue Pareille' };
+  const ids: string[] = [];
+
+  test('three identical orders are kept, grouped, and none goes to Fake orders', async () => {
+    const device = `dev-${uid()}`;
+    for (let i = 0; i < 3; i++) {
+      const r = await order({ device, ...same });
+      assert.equal(r.status, 201);
+      ids.push(r.body.data.id);
+    }
+    const rows = await Promise.all(ids.map(groupOf));
+    const group = rows[0]?.repeatGroupId;
+    assert.ok(group, 'the first order heads a group');
+    assert.ok(rows.every((r) => r?.repeatGroupId === group), 'all three share it');
+    assert.deepEqual(rows.map((r) => r?.repeatCollapsed), [true, true, false], 'only the newest shows');
+    assert.ok(rows.every((r) => (r?.fakeScore ?? 0) === 0), 'an identical repeat is never scored');
+
+    const fake = await html('/console/erp/fake-orders', manager.token);
+    assert.ok(!fake.body.includes(`data-device="${device}"`));
+  });
+
+  test('only the first of the identical orders reaches Meta', async (t) => {
+    if (!stub) return t.skip(`tracking stub port ${STUB_PORT} is busy`);
+    assert.equal(await sawMetaPurchase(ids[0], 8000), true, 'the first is reported');
+    assert.equal(await firesBrowserPurchase(ids[0]), true);
+    for (const id of ids.slice(1)) {
+      assert.equal(await sawMetaPurchase(id, 3000), false, `repeat ${id} has no server Purchase`);
+      assert.equal(await firesBrowserPurchase(id), false, `repeat ${id} has no browser Purchase`);
+    }
+  });
+
+  test('the list shows one entry with a count; the earlier orders open out beneath it', async () => {
+    const rows = await Promise.all(ids.map(groupOf));
+    const list = await html('/console/erp/orders', manager.token);
+    assert.equal(list.status, 200);
+    assert.ok(list.body.includes(`data-order-id="${rows[2]!.id}"`), 'the newest is a row');
+    assert.ok(!list.body.includes(`data-order-id="${rows[0]!.id}"`), 'the earlier ones are not rows');
+    assert.ok(list.body.includes('data-repeat-count="3"'));
+    assert.ok(list.body.includes(`data-repeat-member="${rows[0]!.id}"`), 'reachable by expanding');
+    assert.ok(list.body.includes(`data-repeat-member="${rows[1]!.id}"`));
+  });
+
+  test('searching shows every order of the group on its own row', async () => {
+    const rows = await Promise.all(ids.map(groupOf));
+    const list = await html(`/console/erp/orders?search=${encodeURIComponent(same.phone)}`, manager.token);
+    for (const r of rows) assert.ok(list.body.includes(`data-order-id="${r!.id}"`));
+  });
+
+  test('a different product or different details is not grouped', async () => {
+    const other = await order({ device: `dev-${uid()}`, ...same, address: '6 rue Autre' });
+    assert.equal((await groupOf(other.body.data.id))?.repeatGroupId ?? null, null);
+  });
+});

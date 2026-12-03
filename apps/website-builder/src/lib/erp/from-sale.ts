@@ -136,6 +136,11 @@ export async function fulfilmentFromSale(
    * promotion path would make the rule silently weaker for returning visitors.
    */
   review: { readonly reason: string; readonly flaggedAt: Date } | null = null,
+  /**
+   * FO.1 — the fake-order score, when the device had earlier orders to compare
+   * with. Written on both branches for the same reason as `review`.
+   */
+  fake: { readonly score: number; readonly signals: readonly { code: string; points: number }[] } | null = null,
 ): Promise<{ id: string; created: boolean }> {
   const existing = await db.fulfillmentOrder.findUnique({
     where: { salesOrderId: sale.id },
@@ -225,6 +230,7 @@ export async function fulfilmentFromSale(
         status: "pending",
         source: "storefront_recovered",
         ...(review ? { reviewReason: review.reason, reviewFlaggedAt: review.flaggedAt } : {}),
+        ...(fake ? { fakeScore: fake.score, fakeSignals: fake.signals as never } : {}),
       },
     });
 
@@ -267,6 +273,7 @@ export async function fulfilmentFromSale(
       status: "pending",
       agentUserId,
       ...(review ? { reviewReason: review.reason, reviewFlaggedAt: review.flaggedAt } : {}),
+      ...(fake ? { fakeScore: fake.score, fakeSignals: fake.signals as never } : {}),
     },
     select: ORDER_VIEW,
   });

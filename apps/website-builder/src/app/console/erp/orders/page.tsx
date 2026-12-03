@@ -81,11 +81,22 @@ export default async function ErpOrdersScreen({
   // list that now has three must not show an empty table — an empty table reads
   // as "no matches", which is a lie about the data.
   const page = Math.max(1, Number(params.get("page")) || 1);
-  const where = scopedWhere(session, orderFilters(params));
+  const filtered = scopedWhere(session, orderFilters(params));
+
+  /* FO.2 — identical repeats fold into ONE entry, but only in the plain list.
+   * Any filter or search shows every order on its own row, so a collapsed
+   * order can always be found by what it is. Paging and sorting are not
+   * filters. Done here and not in `orderFilters`, which export and analytics
+   * share: those count real orders, and every repeat is one. */
+  const NOT_FILTERS = new Set(["page", "sort", "dir", "density", "flash"]);
+  const groupRepeats = ![...params.entries()].some(
+    ([k, v]) => !NOT_FILTERS.has(k) && v.trim() !== "",
+  );
+  const where = groupRepeats ? { AND: [filtered, { repeatCollapsed: false }] } : filtered;
 
   const {
     orders, total, members, carriers, confirmedCount, alertMinutes, flagged, notes,
-    followupOverdue, catalog: catalogByOrder,
+    followupOverdue, catalog: catalogByOrder, repeats,
   } =
     await withTenant(session.auth!.tenantId, async (db) => {
     const total = await db.fulfillmentOrder.count({ where });
@@ -157,6 +168,31 @@ export default async function ErpOrdersScreen({
     flagged: new Set(flaggedRows.map((r) => r.orderId)),
     notes: new Map(noteRows.map((r) => [r.orderId, r.note as string])),
     followupOverdue: new Set(overdueTasks.map((r) => r.orderId)),
+    /* FO.2 — the earlier members of every repeat group on this page, in one
+       read, through the caller's own scope. Keyed by group id; the row on
+       screen is the newest member, so its count is these plus itself. */
+    repeats: await (async () => {
+      const groupIds = [...new Set(orders.map((o) => o.repeatGroupId).filter((g): g is string => Boolean(g)))];
+      const byGroup = new Map<string, Array<{
+        id: string; reference: string | null; createdAt: Date; status: string | null;
+        client: string | null; phone: string | null; price: unknown; quantity: number | null;
+      }>>();
+      if (groupIds.length === 0) return byGroup;
+      const members = await db.fulfillmentOrder.findMany({
+        where: scopedWhere(session, { repeatGroupId: { in: groupIds } }),
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true, reference: true, createdAt: true, status: true, client: true,
+          phone: true, price: true, quantity: true, repeatGroupId: true,
+        },
+      });
+      for (const m of members) {
+        const list = byGroup.get(m.repeatGroupId!) ?? [];
+        list.push(m);
+        byGroup.set(m.repeatGroupId!, list);
+      }
+      return byGroup;
+    })(),
     // Same rule as the order detail: only for a caller who already sees the
     // whole book, because assigning in bulk is refused for anybody else.
     members: managesBook
@@ -306,6 +342,44 @@ export default async function ErpOrdersScreen({
         // clients list and the shipments list can use it without teaching it
         // what an order is.
         rowAttrs={(o) => ({ "data-order-id": o.id, "data-flash-id": o.id })}
+        /* FO.2 — a repeat group opens out to its earlier orders. Only in the
+           grouped list: once filtered, every member is a row of its own. */
+        expandLabel={t("erp.orders.repeatExpand")}
+        rowDetail={(o) => {
+          if (!groupRepeats || !o.repeatGroupId) return null;
+          const earlier = (repeats.get(o.repeatGroupId) ?? []).filter((m) => m.id !== o.id);
+          if (earlier.length === 0) return null;
+          return (
+            <div data-testid="repeat-group" data-group={o.repeatGroupId}>
+              <p className="mb-2 text-xs font-medium text-muted-foreground">
+                {t("erp.orders.repeatEarlier")}
+              </p>
+              <ul className="space-y-1 text-xs">
+                {earlier.map((m) => (
+                  <li key={m.id} data-repeat-member={m.id} className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <Link
+                      href={`/console/erp/orders/${m.id}`}
+                      className="font-mono underline-offset-2 hover:underline"
+                      dir="ltr"
+                    >
+                      {m.reference ?? "—"}
+                    </Link>
+                    <span className="text-muted-foreground">{formatDate(m.createdAt, locale)}</span>
+                    <span>{m.client ?? "—"}</span>
+                    <span className="font-mono" dir="ltr">{m.phone ?? "—"}</span>
+                    <span className="tabular-nums">× {m.quantity ?? 1}</span>
+                    {(() => {
+                      const tone = resolveStatus("confirmation", m.status ?? "");
+                      return (
+                        <StatusPill status={m.status ?? "unknown"} label={t(tone.labelKey)} vars={toneVars(tone.tone)} />
+                      );
+                    })()}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        }}
         columns={[
           // The selection lives in the DOM as a plain checkbox, which is what
           // HTML already has for choosing several rows. It keeps this table a
@@ -359,6 +433,20 @@ export default async function ErpOrdersScreen({
                         cuid, which would be worse than an empty cell. */}
                     {o.reference ?? "—"}
                   </Link>
+                  {/* FO.2 — how many identical orders this entry stands for. */}
+                  {(() => {
+                    const group = o.repeatGroupId ? repeats.get(o.repeatGroupId) : undefined;
+                    return group && group.length > 1 ? (
+                      <span
+                        data-badge="repeat"
+                        data-repeat-count={String(group.length)}
+                        title={t("erp.orders.repeatCount", { count: String(group.length) })}
+                        className="ms-1.5 inline-flex min-w-5 items-center justify-center rounded-full border border-border bg-surface-subtle px-1.5 text-[10px] font-semibold leading-4 tabular-nums"
+                      >
+                        {group.length}
+                      </span>
+                    ) : null;
+                  })()}
                   <div className="mt-1">
                     {badge(
                       facts.draft ? "draft" : facts.abandoned ? "abandoned" : "normal",

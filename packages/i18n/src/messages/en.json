@@ -630,6 +630,7 @@
       "shipments": "Shipments",
       "carriers": "Carriers",
       "followUp": "Follow-up",
+      "fakeOrders": "Fake orders",
       "finance": "Finance",
       "agents": "Agents",
       "automation": "Automation",
@@ -710,7 +711,10 @@
       "express": "Express delivery",
       "marketer": "Marketer",
       "brand": "Brand",
-      "orderedOnStore": "Ordered on the store"
+      "orderedOnStore": "Ordered on the store",
+      "repeatCount": "{count} identical orders from this customer",
+      "repeatExpand": "Show the earlier identical orders",
+      "repeatEarlier": "Earlier identical orders"
     },
     "row": {
       "overdue": "Overdue",
@@ -876,6 +880,37 @@
       "inHours": "in {n} h",
       "overdueBy": "{n} min overdue",
       "dueNow": "due now"
+    },
+    "fakeOrders": {
+      "title": "Fake orders",
+      "intro": "Devices whose orders keep changing the name, phone number or address. These orders are not reported to Meta or the other ad platforms; the first order from a device always is. The percentage shows how much of the identity changed across the device's orders. Nothing here is refused or cancelled.",
+      "none": "No suspicious devices right now.",
+      "managersOnly": "Only members who see every order can review fake orders.",
+      "score": "score {score}",
+      "ordersFromDevice": "{count} orders from one device",
+      "real": "Real customer",
+      "fake": "Confirmed fake",
+      "adsSent": "Reported",
+      "adsHeld": "Held back",
+      "signal": {
+        "phone": "New phone number on the same device",
+        "name": "New name on the same device",
+        "place": "New wilaya or commune on the same device",
+        "street": "New street address on the same device",
+        "connection": "Same connection as an earlier order",
+        "repeat": "3 or more orders from this device"
+      },
+      "col": {
+        "date": "Date",
+        "customer": "Name",
+        "phone": "Phone",
+        "address": "Address",
+        "connection": "Connection",
+        "total": "Total",
+        "ads": "Ads (Meta)",
+        "order": "Order"
+      },
+      "percent": "Fake {percent}%"
     },
     "finance": {
       "title": "Finance",

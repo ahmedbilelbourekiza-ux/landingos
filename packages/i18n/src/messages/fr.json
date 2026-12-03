@@ -630,6 +630,7 @@
       "shipments": "Expéditions",
       "carriers": "Transporteurs",
       "followUp": "Suivi",
+      "fakeOrders": "Fausses commandes",
       "finance": "Finances",
       "agents": "Agents",
       "automation": "Automatisation",
@@ -710,7 +711,10 @@
       "express": "Livraison express",
       "marketer": "Marketeur",
       "brand": "Marque",
-      "orderedOnStore": "Commandé sur la boutique"
+      "orderedOnStore": "Commandé sur la boutique",
+      "repeatCount": "{count} commandes identiques de ce client",
+      "repeatExpand": "Afficher les commandes identiques précédentes",
+      "repeatEarlier": "Commandes identiques précédentes"
     },
     "row": {
       "overdue": "En retard",
@@ -876,6 +880,37 @@
       "inHours": "dans {n} h",
       "overdueBy": "{n} min de retard",
       "dueNow": "à faire maintenant"
+    },
+    "fakeOrders": {
+      "title": "Fausses commandes",
+      "intro": "Appareils dont les commandes changent sans cesse de nom, de numéro ou d'adresse. Ces commandes ne sont pas envoyées à Meta ni aux autres plateformes publicitaires ; la première commande d'un appareil l'est toujours. Le pourcentage indique quelle part de l'identité a changé entre les commandes de l'appareil. Rien n'est refusé ni annulé ici.",
+      "none": "Aucun appareil suspect pour le moment.",
+      "managersOnly": "Seuls les membres qui voient toutes les commandes peuvent examiner les fausses commandes.",
+      "score": "score {score}",
+      "ordersFromDevice": "{count} commandes depuis un même appareil",
+      "real": "Vrai client",
+      "fake": "Fausse confirmée",
+      "adsSent": "Envoyée",
+      "adsHeld": "Retenue",
+      "signal": {
+        "phone": "Nouveau numéro sur le même appareil",
+        "name": "Nouveau nom sur le même appareil",
+        "place": "Nouvelle wilaya ou commune sur le même appareil",
+        "street": "Nouvelle adresse sur le même appareil",
+        "connection": "Même connexion qu'une commande précédente",
+        "repeat": "3 commandes ou plus depuis cet appareil"
+      },
+      "col": {
+        "date": "Date",
+        "customer": "Nom",
+        "phone": "Téléphone",
+        "address": "Adresse",
+        "connection": "Connexion",
+        "total": "Total",
+        "ads": "Pubs (Meta)",
+        "order": "Commande"
+      },
+      "percent": "Fraude {percent} %"
     },
     "finance": {
       "title": "Finances",
