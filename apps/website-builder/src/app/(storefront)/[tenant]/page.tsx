@@ -10,6 +10,8 @@ import { ThemeProvider } from "@/components/landing/theme-provider";
 import { StorefrontTracking } from "@/components/landing/storefront-tracking";
 import { VisitBeacon } from "@/components/landing/visit-beacon";
 import { DEFAULT_THEME } from "@/types/theme";
+import { brandHomeHref, brandProducts, domainBrand } from "@/lib/storefront/brand";
+import { BrandHome } from "@/components/brand-site/brand-home";
 
 export const dynamic = "force-dynamic";
 
@@ -52,9 +54,31 @@ export default async function StorefrontHome({
 
   const locale = isLocale(tenant.locale) ? tenant.locale : DEFAULT_LOCALE;
 
+  /* BS.1 — a brand's OWN domain: its root is the brand home, and nothing of
+   * the store's (other brands, unbranded products, categories) is reachable
+   * from it. lib/storefront/brand.ts states the isolation rule. */
+  const ownBrand = await domainBrand(tenant);
+  if (ownBrand) {
+    const products = await brandProducts(tenant, ownBrand);
+    return (
+      <>
+        <StorefrontTracking tenantId={tenant.id} />
+        <VisitBeacon endpoint={`/api/storefront/${tenant.slug}/visits`} pageKind="home" />
+        <BrandHome
+          brand={ownBrand}
+          products={products}
+          locale={locale}
+          homeHref={brandHomeHref(tenant, ownBrand)}
+        />
+      </>
+    );
+  }
+
   const [pages, categories] = await withTenant(tenant.id, async (db) => [
     await (db as any).landingPage.findMany({
-      where: { published: true, status: "PUBLISHED" },
+      // BS.1 — the store's own products only. A brand is its own website; its
+      // pages are listed on the brand home and never mixed in here.
+      where: { published: true, status: "PUBLISHED", brandId: null },
       orderBy: { createdAt: "desc" },
       take: 24,
       select: {

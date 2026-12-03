@@ -10,6 +10,7 @@ import { pagerStrings, densityStrings } from "@/lib/console/erp-strings";
 import { DataTable, StatusPill } from "@/components/console/data-table";
 import { PageHeader, PageBody } from "@/components/console/ui/primitives";
 import { ListFrame } from "@/components/console/ui/list-frame";
+import { readBrandScope, brandOrderIdsWhere } from "@/lib/console/brand-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -38,12 +39,16 @@ export default async function ErpShipmentsScreen({
   }
   const page = Math.max(1, Number(params.get("page")) || 1);
 
+  const scope = await readBrandScope(session.auth!.tenantId);
   const { shipments, total } = await withTenant(session.auth!.tenantId, async (db) => {
-    const total = await db.shipment.count();
+    // BS.2 — the brand chosen in the console header: its orders' parcels.
+    const where = (await brandOrderIdsWhere(db, scope)) ?? {};
+    const total = await db.shipment.count({ where });
     const safePage = Math.min(page, Math.max(1, Math.ceil(total / PAGE_SIZE)));
     return {
     total,
     shipments: await db.shipment.findMany({
+      where,
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
       skip: (safePage - 1) * PAGE_SIZE,
       take: PAGE_SIZE,

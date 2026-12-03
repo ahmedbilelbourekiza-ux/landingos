@@ -53,6 +53,7 @@ export function ImageInput({
   /** Rendered without its own label — inside a variant row, for instance. */
   compact = false,
   buttonOnly = false,
+  endpoint = "/api/erp/uploads",
 }: {
   readonly value: string;
   readonly onChange: (next: string) => void;
@@ -69,6 +70,12 @@ export function ImageInput({
    * would both be lying about what the control holds.
    */
   readonly buttonOnly?: boolean;
+  /**
+   * BS.4 — the upload route. Each product uploads through its OWN route, gated
+   * on the permission of the screen that stores the string (D-06.1); the
+   * website builder passes `/api/builder/upload`.
+   */
+  readonly endpoint?: string;
 }) {
   const id = useId();
   const file = useRef<HTMLInputElement | null>(null);
@@ -81,7 +88,7 @@ export function ImageInput({
     try {
       const body = new FormData();
       body.append("file", chosen);
-      const res = await fetch("/api/erp/uploads", {
+      const res = await fetch(endpoint, {
         method: "POST",
         credentials: "same-origin",
         body,

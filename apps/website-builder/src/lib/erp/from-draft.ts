@@ -130,11 +130,20 @@ export async function fulfilmentFromDraft(
     console.error("[erp] auto-assign on abandoned cart failed; lead left unassigned", error);
   }
 
+  // BS.2 — the brand the cart was left under, by name (see from-sale.ts).
+  const brandName: string | undefined = (
+    await (db as any).draftOrder.findUnique({
+      where: { id: draft.id },
+      select: { landingPage: { select: { brand: { select: { name: true } } } } },
+    })
+  )?.landingPage?.brand?.name;
+
   const created = await db.fulfillmentOrder.create({
     data: {
       tenantId,
       reference: await nextReference(db, tenantId, "order"),
       draftOrderId: draft.id,
+      ...(brandName ? { brand: brandName } : {}),
       // Provenance a manager can read at a glance, and distinct from the
       // `lead_capture` and `shopify_abandoned` rows that mean something else.
       source: "storefront_abandoned",

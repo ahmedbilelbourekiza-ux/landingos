@@ -27,7 +27,15 @@ const itemStyle = {
   boxShadow: "var(--theme-card-shadow)",
 } as const;
 
-export function BenefitsList({ features = [] }: { features?: LandingFeatureData[] }) {
+export function BenefitsList({
+  features = [],
+  wrap = false,
+}: {
+  features?: LandingFeatureData[];
+  /** BS.1 — wrap long lines instead of cutting them (brand pages, where a
+   *  tile carries a fact such as a lab result that must be read whole). */
+  wrap?: boolean;
+}) {
   if (features.length > 0) {
     return (
       <ul className="grid grid-cols-2 gap-2.5">
@@ -41,7 +49,7 @@ export function BenefitsList({ features = [] }: { features?: LandingFeatureData[
             >
               <Icon className="size-4 shrink-0" style={{ color: "var(--theme-accent)" }} aria-hidden />
               <span className="min-w-0">
-                <span className="block truncate">{f.title}</span>
+                <span className={wrap ? "block leading-snug" : "block truncate"}>{f.title}</span>
                 {f.description && (
                   /* The derived muted ink, not opacity-70 over inherited text:
                      opacity on theme ink is the LB.53/LB.55 defect class — it
@@ -49,7 +57,7 @@ export function BenefitsList({ features = [] }: { features?: LandingFeatureData[
                      breaks on an extracted theme whose text↔card headroom is
                      thin. The ink's guarantee travels with the theme. */
                   <span
-                    className="block truncate text-xs font-normal"
+                    className={wrap ? "block text-xs font-normal leading-snug" : "block truncate text-xs font-normal"}
                     style={{ color: "var(--theme-text-muted)" }}
                   >
                     {f.description}

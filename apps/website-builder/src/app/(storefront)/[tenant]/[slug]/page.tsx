@@ -19,6 +19,9 @@ import { StorefrontApiProvider } from "@/lib/storefront/api-base";
 import { ViewContentTracker } from "@/components/landing/tracking-scripts";
 import { StorefrontTracking } from "@/components/landing/storefront-tracking";
 import { VisitBeacon } from "@/components/landing/visit-beacon";
+import { brandHomeHref, pageAllowedHere } from "@/lib/storefront/brand";
+import { parseBrandSite, brandLandingTheme } from "@/lib/brand-site/schema";
+import { brandCairo, BRAND_CAIRO_STACK } from "@/components/brand-site/font";
 
 export const dynamic = "force-dynamic";
 
@@ -64,7 +67,7 @@ const load = cache(async (tenantSlug: string, pageSlug: string) => {
           setting: true,
           theme: true,
           // LB.36 — the identity this page sells under, when it has one.
-          brand: { select: { id: true, name: true, logo: true } },
+          brand: { select: { id: true, name: true, logo: true, slug: true, isVisible: true, site: true } },
         },
       });
 
@@ -100,22 +103,32 @@ const load = cache(async (tenantSlug: string, pageSlug: string) => {
    * store's as its fallback, per the proposal. `page` may be null here (the
    * 404 path below) — the identity of a page that does not exist is moot. */
   const brand = page?.brand ?? null;
+  /* BS.1 — a branded page belongs to its brand's website: "home" is the
+   * brand home (when the brand has a public one — its own domain, or a
+   * visible brand's /brand/<slug>), its socials replace the store's where the
+   * brand states them, and it wears the brand's theme when the page has none
+   * of its own. */
+  const brandSite = brand ? parseBrandSite(brand.site) : null;
+  const brandHasHome = Boolean(brand && (brand.isVisible || tenant.domainBrandId === brand.id));
+  const social = brandSite?.socials;
   const storeData = {
     name: resolveDisplayName(brand?.name, store?.storeName, tenant.name),
     description: store?.storeDescription ?? null,
     logo: brand?.logo ?? store?.logo ?? null,
-    facebook: store?.facebook ?? null,
-    instagram: store?.instagram ?? null,
-    tiktok: store?.tiktok ?? null,
-    whatsapp: store?.whatsapp ?? null,
+    facebook: social?.facebook || (store?.facebook ?? null),
+    instagram: social?.instagram || (store?.instagram ?? null),
+    tiktok: social?.tiktok || (store?.tiktok ?? null),
+    whatsapp: social?.whatsapp || (store?.whatsapp ?? null),
     telegram: store?.telegram ?? null,
     // storefrontHref, NOT the raw path param: on a custom domain the param is
     // LB.45's rewrite sentinel, and the brand link rendered `/__domain__` —
     // found in the served accessibility tree (LB.48).
-    homePath: storefrontHref(tenant),
+    homePath: brand && brandHasHome ? brandHomeHref(tenant, brand) : storefrontHref(tenant),
   };
 
   if (!page) return null;
+  // BS.1 — on a brand's own domain, only that brand's pages exist.
+  if (!pageAllowedHere(tenant, page.brandId ?? null)) return null;
 
   return {
     tenant,
@@ -125,6 +138,7 @@ const load = cache(async (tenantSlug: string, pageSlug: string) => {
        decides whether an empty one blocks a sale, so the page needs both. */
     variantLevels: variantLevels ?? null,
     store: storeData,
+    brandSite,
     // Resolved here so the component mount needs no second transaction; the
     // selection function is the one resolveBrowserIntegrations itself uses.
     integrations: browserIntegrationsFrom(integrationRows, page.trackingIntegrationIds),
@@ -271,11 +285,30 @@ export default async function StorefrontLandingPage({
         {/* toLandingPageData, not toPreviewState: the latter is the EDITOR's
             shape and the template takes the public one. Passing the wrong
             mapper compiles fine and throws at render. */}
-        <LandingTemplate
-          page={toLandingPageData(found.page, found.variantLevels)}
-          theme={toThemeData(found.page.theme)}
-          store={found.store}
-        />
+        {(() => {
+          const data = toLandingPageData(found.page, found.variantLevels);
+          const site = found.brandSite;
+          // BS.1 — the brand's slogan rides the announcement bar on every
+          // page of the brand, unless the page states its own announcement.
+          if (site?.slogan && !data.announcement) data.announcement = `«${site.slogan}»`;
+          // A brand page never shows the template's generic guarantee strip:
+          // only what is true for every brand on this platform (COD, and a
+          // fee that depends on the wilaya and is shown before confirming).
+          if (site) data.assurances = ["الدفع عند الاستلام", "رسوم التوصيل تبان كي تختار الولاية"];
+          const theme = found.page.theme
+            ? toThemeData(found.page.theme)
+            : site && found.page.brand
+              ? brandLandingTheme(site, found.page.brand.id)
+              : toThemeData(null);
+          const template = <LandingTemplate page={data} theme={theme} store={found.store} />;
+          return site?.theme.font === "cairo" ? (
+            <div className={brandCairo.variable} style={{ fontFamily: BRAND_CAIRO_STACK }}>
+              {template}
+            </div>
+          ) : (
+            template
+          );
+        })()}
       </StorefrontApiProvider>
     </div>
   );

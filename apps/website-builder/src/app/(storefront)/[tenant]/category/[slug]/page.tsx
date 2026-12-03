@@ -64,6 +64,9 @@ export default async function StorefrontCategoryPage({
   const { tenant: tenantSlug, slug } = await params;
   const tenant = await resolveStorefrontTenant(tenantSlug);
   if (!tenant) notFound();
+  // BS.1 — a brand's own domain has no store categories: it is the brand's
+  // website, not the store's.
+  if (tenant.domainBrandId) notFound();
 
   const locale = isLocale(tenant.locale) ? tenant.locale : DEFAULT_LOCALE;
 
@@ -75,7 +78,8 @@ export default async function StorefrontCategoryPage({
         name: true,
         description: true,
         landingPages: {
-          where: { published: true, status: "PUBLISHED" },
+          // BS.1 — the store's own products only; brands are their own sites.
+          where: { published: true, status: "PUBLISHED", brandId: null },
           orderBy: { createdAt: "desc" },
           select: {
             id: true,

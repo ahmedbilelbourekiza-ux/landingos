@@ -68,6 +68,14 @@ model TenantDomain {
   verifiedAt        DateTime?
   isPrimary         Boolean   @default(false)
 
+  /* BS.1 — the brand this hostname belongs to. Null = the whole store (what
+   * every row meant before). Set = the domain IS that brand's website: its
+   * home is the brand home, and only that brand's pages answer on it. A plain
+   * id, not a relation: this row is read before any tenant is bound
+   * (`withVerifiedDomains`), where Brand's RLS would refuse a join, and a
+   * deleted brand must degrade to "whole store", not cascade a domain away. */
+  brandId           String?
+
   /* LB.14c option (b) — where the HOSTING side of this hostname stands.
    * A verified row in this table does not make the name serve (Render answers
    * 403 for an unconfigured hostname); these columns record what the

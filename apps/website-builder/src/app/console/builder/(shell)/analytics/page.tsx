@@ -106,6 +106,7 @@ import { EnableTrackingButton } from "@/components/console/builder/enable-tracki
 import { RefreshSpendButton } from "@/components/console/builder/refresh-spend-button";
 import { ConnectAdAccountPanel } from "@/components/console/builder/connect-ad-account";
 import { DisconnectAdAccountButton } from "@/components/console/builder/disconnect-ad-account";
+import { readBrandScope } from "@/lib/console/brand-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -246,13 +247,15 @@ export default async function BuilderAnalyticsScreen({
    * prune runs FIRST, in the same transaction — AN.2's read-path retention:
    * whoever looks at analytics sweeps their own expired rows, so this screen
    * never reports over data the retention rule says should be gone. */
+  // BS.2 — the brand chosen in the console header: its pages' traffic only.
+  const brandId = (await readBrandScope(session.auth!.tenantId))?.id ?? null;
   const { data, insights, spend: adSpend, prev, tiles, wilayaGroups, wilayaRef } = await withTenant(session.auth!.tenantId, async (db) => {
     await pruneExpiredVisits(db);
-    const analytics = await storefrontAnalytics(db, range);
+    const analytics = await storefrontAnalytics(db, range, brandId);
     /* TS.2 — the same-length window immediately before, for the KPI deltas:
        three cheap aggregates on the same binding, never a second full
        storefrontAnalytics. */
-    const comparison = await analyticsComparison(db, previousWindow(range));
+    const comparison = await analyticsComparison(db, previousWindow(range), brandId);
     /* BH.3 — the newest stored analysis per landing page WITH TRAFFIC. TS.1:
      * keyed off byPage, not behaviorByPage — the analyze API never required
      * behavior (the summary's behavior half is honestly null without it), so
@@ -301,7 +304,10 @@ export default async function BuilderAnalyticsScreen({
        destinations against) and 58 rows small. */
     const wilayaGroups = await (db as any).salesOrder.groupBy({
       by: ["wilaya"],
-      where: { createdAt: { gte: range.since, lt: range.until } },
+      where: {
+        createdAt: { gte: range.since, lt: range.until },
+        ...(brandId ? { landingPage: { is: { brandId } } } : {}),
+      },
       _count: { _all: true },
     });
     const wilayaRef = await (db as any).wilaya.findMany({

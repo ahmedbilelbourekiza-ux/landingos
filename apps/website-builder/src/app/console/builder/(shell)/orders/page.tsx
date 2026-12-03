@@ -7,6 +7,7 @@ import { formatMoney, formatDate, isLocale, DEFAULT_LOCALE } from "@landingos/i1
 import { requireProduct } from "@/lib/console/product-page";
 import { PageHeader, PageBody } from "@/components/console/ui/primitives";
 import { DataTable, StatusPill } from "@/components/console/data-table";
+import { readBrandScope, viaPageBrandWhere } from "@/lib/console/brand-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,10 @@ export default async function BuilderOrdersScreen() {
   const { session, locale: raw, t } = await requireProduct("website-builder", "/console/builder/orders");
   const locale = isLocale(raw) ? raw : DEFAULT_LOCALE;
 
+  // BS.2 — the brand chosen in the console header: orders from its pages.
+  const brandW = viaPageBrandWhere(await readBrandScope(session.auth!.tenantId));
   const orders = await forTenant(session.auth!.tenantId).salesOrder.findMany({
+    ...(brandW ? { where: brandW } : {}),
     orderBy: { createdAt: "desc" },
     take: 50,
     select: {

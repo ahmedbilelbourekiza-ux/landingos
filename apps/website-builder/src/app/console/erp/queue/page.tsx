@@ -18,6 +18,7 @@ import {
   CALL_RESULTS, NOTE_TYPES, ORDER_LIST_SELECT, orderFilters,
 } from "@/lib/erp/orders";
 import { readSettings } from "@/lib/erp/settings";
+import { readBrandScope, erpOrderBrandWhere } from "@/lib/console/brand-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -102,6 +103,7 @@ export default async function ErpQueueScreen({
     }));
   };
 
+  const brandW = erpOrderBrandWhere(await readBrandScope(session.auth.tenantId));
   const { orders, followup, settings, counts, catalog } = await withTenant(session.auth.tenantId, async (db) => {
     const filters = orderFilters(params);
     // A chosen status wins; otherwise the queue is everything still to be
@@ -110,7 +112,7 @@ export default async function ErpQueueScreen({
     const where = scopedWhere(session, {
       ...filters,
       ...(filters.status ? {} : { status: { in: [...ACTIVE_STATUSES] } }),
-    });
+    }, brandW);
 
     const orders = await db.fulfillmentOrder.findMany({
       where,
@@ -131,10 +133,10 @@ export default async function ErpQueueScreen({
       settings: await readSettings(db),
       counts: {
         active: await db.fulfillmentOrder.count({
-          where: scopedWhere(session, { status: { in: [...ACTIVE_STATUSES] } }),
+          where: scopedWhere(session, { status: { in: [...ACTIVE_STATUSES] } }, brandW),
         }),
         confirmed: await db.fulfillmentOrder.count({
-          where: scopedWhere(session, { status: "confirmed" }),
+          where: scopedWhere(session, { status: "confirmed" }, brandW),
         }),
       },
     };

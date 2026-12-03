@@ -11,6 +11,7 @@ import { DataTable } from "@/components/console/data-table";
 import { FollowupAssign, Countdown } from "@/components/console/erp/followup-assign";
 import { followupAssignStrings, countdownStrings } from "@/lib/console/erp-strings";
 import { seesWholeBook } from "@/lib/erp/scope";
+import { readBrandScope, erpOrderBrandWhere, brandOrderIdsWhere, andBrand } from "@/lib/console/brand-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -37,9 +38,13 @@ export default async function ErpFollowUpScreen() {
   const locale = isLocale(raw) ? raw : DEFAULT_LOCALE;
   const wholeBook = seesWholeBook(session);
 
+  const scope = await readBrandScope(session.auth!.tenantId);
+  const orderBrand = erpOrderBrandWhere(scope);
   const { tasks, counts, followupMembers } = await withTenant(session.auth!.tenantId, async (db) => {
+    // BS.2 — the brand chosen in the console header: its orders' tasks.
+    const taskBrand = (await brandOrderIdsWhere(db, scope)) ?? {};
     const tasks = await db.followupTask.findMany({
-      where: wholeBook ? {} : { agentUserId: session.user.id },
+      where: { ...(wholeBook ? {} : { agentUserId: session.user.id }), ...taskBrand },
       orderBy: [{ dueAt: "asc" }, { id: "asc" }],
       take: 100,
       select: {
@@ -66,15 +71,15 @@ export default async function ErpFollowUpScreen() {
     if (!wholeBook) return { tasks, counts: null, followupMembers };
 
     const [waiting, inDelivery, needsContact, problems, escalation] = await Promise.all([
-      db.fulfillmentOrder.count({ where: { status: "confirmed", followupUserId: null } }),
+      db.fulfillmentOrder.count({ where: andBrand({ status: "confirmed", followupUserId: null }, orderBrand) }),
       db.fulfillmentOrder.count({
-        where: {
+        where: andBrand({
           deliveryStatus: { in: ["dispatched", "in_transit", "at_office", "out_for_delivery"] },
-        },
+        }, orderBrand),
       }),
-      db.followupTask.count({ where: { status: "open", type: "call_customer" } }),
-      db.fulfillmentOrder.count({ where: { deliveryOutcome: "returned" } }),
-      db.followupTask.count({ where: { status: "overdue" } }),
+      db.followupTask.count({ where: { status: "open", type: "call_customer", ...taskBrand } }),
+      db.fulfillmentOrder.count({ where: andBrand({ deliveryOutcome: "returned" }, orderBrand) }),
+      db.followupTask.count({ where: { status: "overdue", ...taskBrand } }),
     ]);
     return {
       tasks,

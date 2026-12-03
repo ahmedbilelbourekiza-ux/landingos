@@ -7,6 +7,7 @@ import { autoAssignOnCreate } from "@/lib/erp/assign";
 import { notifyNewOrder } from "@/lib/erp/notify";
 import { normalizePhone } from "@/lib/erp/phone";
 import { toJson, toDecimal } from "@/lib/erp/serialize";
+import { readBrandScope, erpOrderBrandWhere } from "@/lib/console/brand-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,9 @@ export const dynamic = "force-dynamic";
 
 export const GET = tenantRoute("erp:orders:read", async ({ db, session, searchParams }) => {
   const { skip, take, page, pageSize } = pagination(searchParams);
-  const where = scopedWhere(session, orderFilters(searchParams));
+  // BS.2 — the console's brand scope (cookie); absent for API clients.
+  const brandW = erpOrderBrandWhere(await readBrandScope(session.auth!.tenantId));
+  const where = scopedWhere(session, orderFilters(searchParams), brandW);
 
   const [items, total] = await Promise.all([
     db.fulfillmentOrder.findMany({

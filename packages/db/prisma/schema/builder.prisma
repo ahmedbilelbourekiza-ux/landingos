@@ -978,6 +978,14 @@ model Brand {
   description String?
   isVisible   Boolean @default(true)
 
+  /* BS.1 — the brand's OWN website: theme, home-page copy and sections, as
+   * one validated document (`lib/brand-site/schema.ts` owns its shape). Null
+   * means "no site configured" and the brand home falls back to a plain
+   * listing in the store's default look. A Json document rather than columns:
+   * it is always read whole with the brand, never queried into, and its
+   * sections are an ordered, merchant-edited list. */
+  site        Json?
+
   // MANY categories per brand (the user's decision on the proposal, which
   // had a single categoryId) — a join table, not a column.
   categories   BrandCategory[]

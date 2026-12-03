@@ -12,6 +12,7 @@ import { scopedWhere, seesWholeBook } from "@/lib/erp/scope";
 import {
   headline, breakdown, ANALYTICS_DIMENSIONS, SUPERVISION_DIMENSIONS, type Dimension,
 } from "@/lib/erp/analytics";
+import { readBrandScope, erpOrderBrandWhere } from "@/lib/console/brand-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -66,9 +67,10 @@ export default async function ErpAnalyticsScreen({
   delete (settledFilters as { createdAt?: unknown }).createdAt;
   if (created) (settledFilters as Record<string, unknown>).deliveryOutcomeAt = created;
 
+  const brandW = erpOrderBrandWhere(await readBrandScope(session.auth!.tenantId));
   const { totals, tables, members } = await withTenant(session.auth!.tenantId, async (db) => {
-    const where = scopedWhere(session, filters);
-    const settled = scopedWhere(session, settledFilters);
+    const where = scopedWhere(session, filters, brandW);
+    const settled = scopedWhere(session, settledFilters, brandW);
 
     const totals = await headline(db, where, settled);
     const tables: Record<string, Awaited<ReturnType<typeof breakdown>>> = {};

@@ -307,11 +307,18 @@ export interface StorefrontAnalytics {
 export async function storefrontAnalytics(
   db: any,
   range: AnalyticsRange,
+  /** BS.2 — the console's brand scope: only rows that belong to this brand's
+   *  pages (visits, orders, carts). Null/absent = the whole store, as before. */
+  brandId: string | null = null,
 ): Promise<StorefrontAnalytics> {
   // TS.2 — half-open on both ends: bounded periods (yesterday, custom) end
   // where the next window begins, so two adjacent windows cannot both claim
   // a row. Open periods carry until = now+1ms, which bounds nothing real.
-  const inWindow = { createdAt: { gte: range.since, lt: range.until } };
+  const inWindow = {
+    createdAt: { gte: range.since, lt: range.until },
+    ...(brandId ? { landingPage: { is: { brandId } } } : {}),
+  };
+
 
   // SEQUENTIAL, not Promise.all — the caller is a `withTenant` binding, so
   // every query here rides ONE pinned transaction connection (the ERP
@@ -348,7 +355,19 @@ export async function storefrontAnalytics(
    * proxy — the proxy cannot carry a tagged template.) A returning visitor
    * is counted from any isReturning row in the window; new is the
    * remainder, so the two halves sum to the total by construction. */
-  const [uniques] = (await db.$queryRaw`
+  /* BS.2 — scoped to a brand, the same count over that brand's pages only.
+   * Two literal queries rather than a composed fragment: this module takes no
+   * runtime imports (see the header), and both stay fully parameterised. */
+  const [uniques] = (brandId
+    ? await db.$queryRaw`
+    SELECT
+      COUNT(DISTINCT "visitorToken")::int AS "visitors",
+      COUNT(DISTINCT "visitorToken") FILTER (WHERE "isReturning")::int AS "returningVisitors"
+    FROM "StorefrontVisit"
+    WHERE "createdAt" >= ${range.since} AND "createdAt" < ${range.until}
+      AND "landingPageId" IN (SELECT "id" FROM "LandingPage" WHERE "brandId" = ${brandId})
+  `
+    : await db.$queryRaw`
     SELECT
       COUNT(DISTINCT "visitorToken")::int AS "visitors",
       COUNT(DISTINCT "visitorToken") FILTER (WHERE "isReturning")::int AS "returningVisitors"
@@ -577,11 +596,23 @@ export interface AnalyticsComparison {
 export async function analyticsComparison(
   db: any,
   window: { since: Date; until: Date },
+  brandId: string | null = null,
 ): Promise<AnalyticsComparison> {
-  const where = { createdAt: { gte: window.since, lt: window.until } };
+  const where = {
+    createdAt: { gte: window.since, lt: window.until },
+    ...(brandId ? { landingPage: { is: { brandId } } } : {}),
+  };
+
   const views = await db.storefrontVisit.count({ where });
   const orders = await db.salesOrder.count({ where });
-  const [uniques] = (await db.$queryRaw`
+  const [uniques] = (brandId
+    ? await db.$queryRaw`
+    SELECT COUNT(DISTINCT "visitorToken")::int AS "visitors"
+    FROM "StorefrontVisit"
+    WHERE "createdAt" >= ${window.since} AND "createdAt" < ${window.until}
+      AND "landingPageId" IN (SELECT "id" FROM "LandingPage" WHERE "brandId" = ${brandId})
+  `
+    : await db.$queryRaw`
     SELECT COUNT(DISTINCT "visitorToken")::int AS "visitors"
     FROM "StorefrontVisit"
     WHERE "createdAt" >= ${window.since} AND "createdAt" < ${window.until}
@@ -604,3 +635,4 @@ export function conversionRate(orders: number, views: number): number | null {
   if (views <= 0) return null;
   return (orders / views) * 100;
 }
+

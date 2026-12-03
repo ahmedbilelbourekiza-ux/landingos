@@ -107,18 +107,31 @@ export async function GET(
 
   const href = (path = "") => `${origin}${storefrontHref(tenant, path)}`;
 
-  const [pages, categories] = await withTenant(tenant.id, async (db) => [
+  /* BS.1 — a brand's own domain is a separate website: its sitemap lists its
+   * home and its own pages, and nothing of the store's. On the store host the
+   * visible brands' homes join the list (each is a real, public page). */
+  const ownBrandId = tenant.domainBrandId;
+  const [pages, categories, brands] = await withTenant(tenant.id, async (db) => [
     await (db as any).landingPage.findMany({
       // The storefront's own predicate, not a looser one — see the header.
-      where: { published: true, status: "PUBLISHED" },
+      where: { published: true, status: "PUBLISHED", ...(ownBrandId ? { brandId: ownBrandId } : {}) },
       select: { slug: true, updatedAt: true },
       orderBy: { updatedAt: "desc" },
     }),
-    await (db as any).category.findMany({
-      where: { isVisible: true },
-      select: { slug: true, updatedAt: true },
-      orderBy: { updatedAt: "desc" },
-    }),
+    ownBrandId
+      ? []
+      : await (db as any).category.findMany({
+          where: { isVisible: true },
+          select: { slug: true, updatedAt: true },
+          orderBy: { updatedAt: "desc" },
+        }),
+    ownBrandId
+      ? []
+      : await (db as any).brand.findMany({
+          where: { isVisible: true },
+          select: { slug: true, updatedAt: true },
+          orderBy: { updatedAt: "desc" },
+        }),
   ]);
 
   /* The home has no `updatedAt` of its own, so it borrows the newest thing it
@@ -134,6 +147,12 @@ export async function GET(
     // Highest, because it is the one URL that stays meaningful after a product
     // is retired.
     { loc: href(), lastmod: newest, changefreq: "daily", priority: "1.0" },
+    ...brands.map((b: { slug: string; updatedAt: Date }) => ({
+      loc: href(`/brand/${b.slug}`),
+      lastmod: b.updatedAt,
+      changefreq: "daily",
+      priority: "0.9",
+    })),
     ...categories.map((c: { slug: string; updatedAt: Date }) => ({
       loc: href(`/category/${c.slug}`),
       lastmod: c.updatedAt,

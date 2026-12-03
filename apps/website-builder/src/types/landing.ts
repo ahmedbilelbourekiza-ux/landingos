@@ -109,6 +109,10 @@ export interface LandingPageData {
    * existed in storage and the editor PREVIEW since the port, but the live
    * template never received it — the bar hardcoded its default. */
   announcement: string | null;
+  /** BS.1 — the lines under the order button, when the page's BRAND states
+   *  its own. Absent = the template's default strip. A brand that makes no
+   *  guarantee must not be shown one. */
+  assurances?: string[];
   seoTitle: string | null;
   seoDescription: string | null;
   facebookPixel: string | null;

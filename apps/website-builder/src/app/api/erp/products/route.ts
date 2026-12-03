@@ -5,6 +5,7 @@ import { nextReference } from "@/lib/erp/ids";
 import { rollUp, type Variant } from "@/lib/erp/inventory";
 import { toJson, toDecimal } from "@/lib/erp/serialize";
 import { productWhere } from "@/lib/erp/product-filters";
+import { readBrandScope, catalogBrandWhere, andBrand } from "@/lib/console/brand-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -27,11 +28,14 @@ export const PRODUCT_SELECT = {
  * the history that references it, so the active list must never show archived
  * rows and the archived list must never be reachable by accident.
  */
-export const GET = tenantRoute("erp:products:read", async ({ db, searchParams }) => {
+export const GET = tenantRoute("erp:products:read", async ({ db, session, searchParams }) => {
   const { skip, take, page, pageSize } = pagination(searchParams);
   // LB.19 — the screen calls this same function, so the two cannot answer a
   // different question about the same query string.
-  const where = productWhere(searchParams);
+  const where = andBrand(
+    productWhere(searchParams),
+    catalogBrandWhere(await readBrandScope(session.auth!.tenantId)),
+  );
 
   const [items, total] = await Promise.all([
     db.catalogProduct.findMany({

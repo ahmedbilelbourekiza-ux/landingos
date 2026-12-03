@@ -314,6 +314,8 @@ export function exportWhere(
   params: URLSearchParams,
   format: ExportFormat,
   ids?: readonly string[],
+  /** BS.2 — the console's brand scope, ANDed into filter-based exports. */
+  brand?: Prisma.FulfillmentOrderWhereInput | null,
 ): Prisma.FulfillmentOrderWhereInput {
   // An explicit selection is the filter. It still goes through `scopedWhere`,
   // so a pasted id outside the caller's scope resolves to nothing — the same
@@ -329,7 +331,7 @@ export function exportWhere(
     return CARRIER_FORMATS.has(format) ? { AND: [selected, { status: "confirmed" }] } : selected;
   }
 
-  if (!CARRIER_FORMATS.has(format)) return scopedWhere(session, orderFilters(params));
+  if (!CARRIER_FORMATS.has(format)) return scopedWhere(session, orderFilters(params), brand);
 
   // D-LP.6.3. `status` is dropped rather than contradicted: ANDing `confirmed`
   // onto a caller's `status=pending` would answer with an empty file, which
@@ -337,7 +339,7 @@ export function exportWhere(
   // file can answer".
   const narrowed = new URLSearchParams(params);
   narrowed.delete("status");
-  return { AND: [scopedWhere(session, orderFilters(narrowed)), { status: "confirmed" }] };
+  return { AND: [scopedWhere(session, orderFilters(narrowed), brand), { status: "confirmed" }] };
 }
 
 /**

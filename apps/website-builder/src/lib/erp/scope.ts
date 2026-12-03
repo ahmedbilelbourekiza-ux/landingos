@@ -76,10 +76,15 @@ export function orderScope(session: ConsoleSession): Prisma.FulfillmentOrderWher
 export function scopedWhere(
   session: ConsoleSession,
   filters: Prisma.FulfillmentOrderWhereInput,
+  /** BS.2 — the console's brand scope (`erpOrderBrandWhere`), ANDed like the
+   *  person's own scope. A VIEW filter: absent/null leaves lists unchanged. */
+  brand?: Prisma.FulfillmentOrderWhereInput | null,
 ): Prisma.FulfillmentOrderWhereInput {
   const scope = orderScope(session);
-  if (!Object.keys(scope).length) return filters;
-  return { AND: [scope, filters] };
+  const parts = [scope, filters, brand ?? {}].filter((w) => Object.keys(w).length);
+  if (parts.length === 0) return {};
+  if (parts.length === 1) return parts[0];
+  return { AND: parts };
 }
 
 /**

@@ -7,6 +7,7 @@ import { scopedWhere } from "@/lib/erp/scope";
 import {
   headline, breakdown, ANALYTICS_DIMENSIONS, SUPERVISION_DIMENSIONS, type Dimension,
 } from "@/lib/erp/analytics";
+import { readBrandScope, erpOrderBrandWhere } from "@/lib/console/brand-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -58,8 +59,9 @@ function bySettlementDate(
 }
 
 export const GET = tenantRoute("erp:orders:read", async ({ db, session, searchParams }) => {
-  const where = scopedWhere(session, orderFilters(searchParams));
-  const settled = scopedWhere(session, bySettlementDate(orderFilters(searchParams)));
+  const brandW = erpOrderBrandWhere(await readBrandScope(session.auth!.tenantId));
+  const where = scopedWhere(session, orderFilters(searchParams), brandW);
+  const settled = scopedWhere(session, bySettlementDate(orderFilters(searchParams)), brandW);
 
   const supervisor = can(session.auth!, "erp:agents:manage");
   const offered = ANALYTICS_DIMENSIONS.filter(

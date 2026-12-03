@@ -4,6 +4,7 @@ import { formatMoney, formatDate, isLocale, DEFAULT_LOCALE } from "@landingos/i1
 import { requireProduct } from "@/lib/console/product-page";
 import { PageHeader, PageBody } from "@/components/console/ui/primitives";
 import { DataTable } from "@/components/console/data-table";
+import { readBrandScope, viaPageBrandWhere, andBrand } from "@/lib/console/brand-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -21,8 +22,10 @@ export default async function BuilderAbandonedScreen() {
   );
   const locale = isLocale(raw) ? raw : DEFAULT_LOCALE;
 
+  // BS.2 — the brand chosen in the console header: carts left on its pages.
+  const brandW = viaPageBrandWhere(await readBrandScope(session.auth!.tenantId));
   const drafts = await forTenant(session.auth!.tenantId).draftOrder.findMany({
-    where: { convertedOrderId: null },
+    where: andBrand({ convertedOrderId: null }, brandW),
     orderBy: { updatedAt: "desc" },
     take: 50,
     select: {

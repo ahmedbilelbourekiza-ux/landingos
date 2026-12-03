@@ -11,6 +11,8 @@ import { PurchaseTracker } from "@/components/landing/tracking-scripts";
 import { ThemeProvider } from "@/components/landing/theme-provider";
 import { StorefrontTracking } from "@/components/landing/storefront-tracking";
 import { toThemeData } from "@/lib/landing/mappers";
+import { brandHomeHref } from "@/lib/storefront/brand";
+import { parseBrandSite, brandLandingTheme } from "@/lib/brand-site/schema";
 
 export const dynamic = "force-dynamic";
 
@@ -62,7 +64,7 @@ const loadOrder = cache(async (tenantId: string, orderId: string): Promise<any> 
         landingPage: {
           select: {
             id: true, title: true, slug: true, currency: true, theme: true,
-            brand: { select: { name: true } },
+            brand: { select: { id: true, name: true, slug: true, isVisible: true, site: true } },
           },
         },
       },
@@ -102,6 +104,21 @@ export default async function ThankYouPage({
 
   if (!order) notFound();
 
+  /* BS.1 — the confirmation belongs to the brand the shopper bought from:
+   * its theme (when the page had none), its own thank-you line, and a way
+   * back to the BRAND home rather than the store's. */
+  const brand = order.landingPage?.brand ?? null;
+  const brandSite = brand ? parseBrandSite(brand.site) : null;
+  const continueHref =
+    brand && (brand.isVisible || tenant.domainBrandId === brand.id)
+      ? brandHomeHref(tenant, brand)
+      : storefrontHref(tenant);
+  const confirmationTheme = order.landingPage?.theme
+    ? toThemeData(order.landingPage.theme)
+    : brandSite && brand
+      ? brandLandingTheme(brandSite, brand.id)
+      : toThemeData(null);
+
   const row = (label: string, value: React.ReactNode, strong = false) => (
     <div className={`flex justify-between gap-4${strong ? " border-t border-border pt-2 font-medium" : ""}`}>
       <dt className={strong ? "" : "text-muted-foreground"}>{label}</dt>
@@ -116,7 +133,7 @@ export default async function ThankYouPage({
     // next-themes' `.dark` on <html> reaches in and a dark-phone customer
     // buys on a light page and lands on a near-black confirmation (the same
     // bleed LB.26 fixed for the landing pages themselves).
-    <ThemeProvider theme={toThemeData(order.landingPage?.theme ?? null)}>
+    <ThemeProvider theme={confirmationTheme}>
       {/* PX.1 — the ORDERED page's pixels and nothing else, reversing LB.35's
           "whole active set". A store running two brands must not report one
           brand's sale into the other's dataset, and the server-side Purchase
@@ -142,8 +159,8 @@ export default async function ThankYouPage({
           quantity={order.quantity}
         />
         <h1 className="text-2xl font-semibold">شكراً لك، {order.customerName}</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          تم استلام طلبك بنجاح. سنتصل بك قريباً لتأكيده.
+        <p className="mt-2 text-base text-muted-foreground">
+          {brandSite?.thankYou || "تم استلام طلبك بنجاح. سنتصل بك قريباً لتأكيده."}
         </p>
 
         <dl className="mt-8 space-y-2 rounded-lg border border-border p-4 text-start text-sm">
@@ -154,7 +171,7 @@ export default async function ThankYouPage({
           {row("الإجمالي", <span className="tabular-nums">{formatMoney(String(order.totalPrice), locale)}</span>, true)}
         </dl>
 
-        <Link href={storefrontHref(tenant)} className="mt-8 inline-block text-sm underline">
+        <Link href={continueHref} className="mt-8 inline-block text-sm underline">
           مواصلة التسوق
         </Link>
       </main>

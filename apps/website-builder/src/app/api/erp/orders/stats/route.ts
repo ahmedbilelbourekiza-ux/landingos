@@ -1,6 +1,7 @@
 import { tenantRoute, apiOk } from "@/lib/api/route";
 import { scopedWhere } from "@/lib/erp/scope";
 import { orderFilters } from "@/lib/erp/orders";
+import { readBrandScope, erpOrderBrandWhere } from "@/lib/console/brand-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +20,8 @@ export const dynamic = "force-dynamic";
  * needed.
  */
 export const GET = tenantRoute("erp:orders:read", async ({ db, session, searchParams }) => {
-  const where = scopedWhere(session, orderFilters(searchParams));
+  const brandW = erpOrderBrandWhere(await readBrandScope(session.auth!.tenantId));
+  const where = scopedWhere(session, orderFilters(searchParams), brandW);
 
   const grouped = await db.fulfillmentOrder.groupBy({
     by: ["status"],

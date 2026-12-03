@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useForm, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Minus, Plus, ShieldCheck, Truck, Store, Loader2 } from "lucide-react";
+import { Minus, Plus, ShieldCheck, Truck, Store, Loader2, Wallet } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -95,6 +95,7 @@ export function PurchaseForm({
   config,
   homeDeliveryEnabled,
   stopDeskEnabled,
+  assurances,
 }: {
   store: LandingOrderStore;
   landingId: string;
@@ -104,6 +105,8 @@ export function PurchaseForm({
   config: OrderFormConfig;
   homeDeliveryEnabled: boolean;
   stopDeskEnabled: boolean;
+  /** BS.1 — the brand's own lines replace the default strip below the button. */
+  assurances?: string[];
 }) {
   // Bound to this storefront tenant by StorefrontApiProvider.
   const api = useStorefrontApi();
@@ -600,10 +603,25 @@ export function PurchaseForm({
         {submitting ? "جاري الإرسال..." : `${buttonText} · ${formatPrice(grandTotal, currency)}`}
       </Button>
 
-      <div className="flex items-center justify-center gap-4 text-xs text-muted-foreground">
-        <span className="inline-flex items-center gap-1.5"><ShieldCheck className="size-3.5" style={{ color: "var(--theme-accent)" }} /> ضمان 30 يوم</span>
-        <span className="inline-flex items-center gap-1.5"><Truck className="size-3.5" style={{ color: "var(--theme-accent)" }} /> توصيل 24-72 ساعة</span>
-      </div>
+      {assurances?.length ? (
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-sm font-semibold" data-testid="brand-assurances">
+          {assurances.map((line, i) => (
+            <span key={i} className="inline-flex items-center gap-1.5">
+              {i === 0 ? (
+                <Wallet className="size-4" style={{ color: "var(--theme-accent)" }} aria-hidden />
+              ) : (
+                <Truck className="size-4" style={{ color: "var(--theme-accent)" }} aria-hidden />
+              )}
+              {line}
+            </span>
+          ))}
+        </div>
+      ) : (
+        <div className="flex items-center justify-center gap-4 text-xs text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5"><ShieldCheck className="size-3.5" style={{ color: "var(--theme-accent)" }} /> ضمان 30 يوم</span>
+          <span className="inline-flex items-center gap-1.5"><Truck className="size-3.5" style={{ color: "var(--theme-accent)" }} /> توصيل 24-72 ساعة</span>
+        </div>
+      )}
     </form>
   );
 }

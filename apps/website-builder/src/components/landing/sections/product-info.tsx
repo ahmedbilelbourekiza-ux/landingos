@@ -44,7 +44,7 @@ export function ProductInfo({
 
       {/* LB.12 — the merchant's own benefits when any exist, the standard COD
           badges otherwise; `showFeatures` (default true) can hide the strip. */}
-      {(page.setting?.showFeatures ?? true) && <BenefitsList features={page.features} />}
+      {(page.setting?.showFeatures ?? true) && <BenefitsList features={page.features} wrap={Boolean(page.assurances?.length)} />}
 
       <VariantSelectors store={store} currency={page.currency} />
 
@@ -62,6 +62,7 @@ export function ProductInfo({
           // always been home-delivery-only.
           homeDeliveryEnabled={page.setting?.homeDeliveryEnabled ?? true}
           stopDeskEnabled={page.setting?.stopDeskEnabled ?? false}
+          assurances={page.assurances}
         />
       </div>
     </div>

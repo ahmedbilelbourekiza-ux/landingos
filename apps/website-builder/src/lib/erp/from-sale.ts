@@ -145,6 +145,16 @@ export async function fulfilmentFromSale(
 
   const phone = normalizePhone(sale.phone);
 
+  /* BS.2 — the brand the sale was made under, by NAME (the ERP's `brand` is
+   * free text, and the order manager's brand filter and column read it). One
+   * indexed read in the caller's transaction; the sale row already exists. */
+  const brandName: string | undefined = (
+    await (db as any).salesOrder.findUnique({
+      where: { id: sale.id },
+      select: { landingPage: { select: { brand: { select: { name: true } } } } },
+    })
+  )?.landingPage?.brand?.name;
+
   /* The commercial facts, hoisted because this row now has TWO ways of coming
    * into being — created fresh, or promoted from the abandoned cart the same
    * customer left earlier — and both must state the sale identically.
@@ -190,6 +200,7 @@ export async function fulfilmentFromSale(
     ] as never,
     deliveryMethod: sale.shippingMethod,
     note: sale.notes ?? "",
+    ...(brandName ? { brand: brandName } : {}),
   };
 
   /* PROMOTION IN PLACE — LB.57.

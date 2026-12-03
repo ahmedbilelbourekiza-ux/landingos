@@ -13,6 +13,7 @@ import { PageRowActions } from "@/components/console/builder/page-row-actions";
 import { PublishToErpPanel } from "@/components/console/builder/publish-to-erp";
 import { PageBulkBar } from "@/components/console/builder/page-bulk";
 import { actionErrors } from "@/lib/console/action-errors";
+import { readBrandScope, pageBrandWhere, andBrand } from "@/lib/console/brand-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -54,9 +55,14 @@ export default async function BuilderPagesScreen({
      in the same pass means the "Archived (3)" door can state its own size, and
      a merchant with none never sees a door to an empty room. */
   const db = forTenant(session.auth!.tenantId);
+  // BS.2 — the brand chosen in the console header: only its landing pages.
+  const brandW = pageBrandWhere(await readBrandScope(session.auth!.tenantId));
   const [pages, archivedCount, publicOrigin] = await Promise.all([
     db.landingPage.findMany({
-      where: showArchived ? { status: "ARCHIVED" } : { status: { not: "ARCHIVED" } },
+      where: andBrand<Record<string, unknown>>(
+        showArchived ? { status: "ARCHIVED" } : { status: { not: "ARCHIVED" } },
+        brandW,
+      ) as any,
       orderBy: { createdAt: "desc" },
       take: 50,
       select: {
@@ -72,7 +78,7 @@ export default async function BuilderPagesScreen({
         _count: { select: { salesOrders: true } },
       },
     }),
-    db.landingPage.count({ where: { status: "ARCHIVED" } }),
+    db.landingPage.count({ where: andBrand<Record<string, unknown>>({ status: "ARCHIVED" }, brandW) as any }),
     // Every row's View door speaks the tenant's own domain once one is
     // verified and primary — one query for the whole list (LB.46).
     primaryPublicOrigin(db),

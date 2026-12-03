@@ -7,6 +7,7 @@ import {
   buildExport, exportWhere, isExportFormat, EXPORT_FORMATS, EXPORT_LIMIT,
   type ExportFormat, type ExportResult,
 } from "@/lib/erp/export";
+import { readBrandScope, erpOrderBrandWhere } from "@/lib/console/brand-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -81,7 +82,8 @@ export const GET = tenantRoute("erp:orders:read", async ({ db, session, searchPa
     return apiError(403, "FORBIDDEN", "You do not have access to this.");
   }
 
-  const where = exportWhere(session, searchParams, format);
+  const brandW = erpOrderBrandWhere(await readBrandScope(session.auth!.tenantId));
+  const where = exportWhere(session, searchParams, format, undefined, brandW);
   const built = await buildExport(db, format, where);
   return "error" in built ? tooMany(built.total) : fileResponse(built);
 });

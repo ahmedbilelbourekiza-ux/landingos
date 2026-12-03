@@ -23,6 +23,7 @@ import { prorateMonthlyAmount, alignedRange, monthlyFixedTotal } from "@/lib/erp
 import { seesWholeBook } from "@/lib/erp/scope";
 import { financeEnabledFor } from "@/lib/erp/finance-module";
 import { PERIOD_TYPES } from "@/app/api/erp/financial-records/route";
+import { readBrandScope, catalogBrandWhere, andBrand } from "@/lib/console/brand-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -116,13 +117,15 @@ export default async function ErpCalculatorScreen({
   const startDate = aligned ? aligned.start : Number(one("startDate")) || fallback.start;
   const endDate = aligned ? aligned.end : Number(one("endDate")) || fallback.end;
 
+  // BS.2 — scoped to a brand, the calculator starts from that brand's products.
+  const brandW = catalogBrandWhere(await readBrandScope(session.auth!.tenantId));
   const { products, charges, chargesAll, settings, records } = await withTenant(
     session.auth!.tenantId,
     async (db) => ({
       // The catalogue, so every product starts as a block pre-filled with its
       // own prices — the legacy's "load from CRM" without the button.
       products: await db.catalogProduct.findMany({
-        where: { archived: false },
+        where: andBrand({ archived: false }, brandW),
         orderBy: { name: "asc" },
         take: 50,
         select: { id: true, name: true, price: true, costPrice: true, packagingCost: true },

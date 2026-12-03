@@ -20,6 +20,7 @@ import {
   type StockProduct,
 } from "@/components/console/erp/catalog-write";
 import { inventoryView } from "@/lib/erp/inventory";
+import { readBrandScope, catalogBrandWhere, andBrand } from "@/lib/console/brand-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -42,9 +43,11 @@ export default async function ErpInventoryScreen() {
   const { session, locale: raw, t } = await requireProduct("erp", "/console/erp/inventory");
   const locale = isLocale(raw) ? raw : DEFAULT_LOCALE;
 
+  // BS.2 — the brand chosen in the console header: its products, their moves.
+  const brandW = catalogBrandWhere(await readBrandScope(session.auth!.tenantId));
   const { low, movements, stockProducts } = await withTenant(session.auth!.tenantId, async (db) => {
     const products = await db.catalogProduct.findMany({
-      where: { archived: false },
+      where: andBrand({ archived: false }, brandW),
       select: {
         id: true, reference: true, name: true, sku: true, image: true,
         stock: true, threshold: true, variants: true,
@@ -104,6 +107,7 @@ export default async function ErpInventoryScreen() {
     low.sort((a, b) => rank[a.severity] - rank[b.severity] || a.stock - b.stock);
 
     const movements = await db.inventoryMovement.findMany({
+      ...(brandW ? { where: { product: { is: brandW } } } : {}),
       orderBy: [{ ts: "desc" }, { id: "desc" }],
       take: 50,
       select: {

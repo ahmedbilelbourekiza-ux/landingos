@@ -73,6 +73,8 @@ export interface LandingForImport {
    * for something no route needs to join on"), so this copies the NAME and
    * changes neither model. */
   readonly category?: { name: string } | null;
+  /** BS.2 — the page's brand, by name (the ERP's brand column is free text). */
+  readonly brand?: { name: string } | null;
 }
 
 export type ImportOutcome = "created" | "adopted" | "updated";
@@ -108,6 +110,10 @@ export async function catalogProductFromLanding(
      * side by hand, which is the class of overwrite this file's header
      * refuses for `costPrice` and `supplier`. */
     ...(page.category?.name ? { category: page.category.name } : {}),
+    /* BS.2 — the page's brand, by name: the order manager's brand filter
+     * matches catalogue products on this column. Same only-when-present rule
+     * as the category. */
+    ...(page.brand?.name ? { brand: page.brand.name } : {}),
   };
 
   /* VAR.2 — the matrix this page now implies. Empty for a page selling no

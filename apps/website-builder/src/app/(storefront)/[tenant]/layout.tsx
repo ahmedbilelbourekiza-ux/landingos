@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { resolveStorefrontTenant, currentOrigin } from "@/lib/storefront/resolve-tenant";
 import { resolveStoreName } from "@/lib/storefront/store-identity";
 import { storefrontStoreSettings } from "@/lib/storefront/store-settings";
+import { domainBrand } from "@/lib/storefront/brand";
 
 /* =============================================================================
  * WHOSE IDENTITY A STOREFRONT PAGE WEARS IN ITS <head>.
@@ -55,7 +56,10 @@ export async function generateMetadata({
   // The same resolver the nav and footer use (LB.31): an absent row and an
   // untouched `storeName` default both mean "no name chosen", and the honest
   // answer to both is the tenant's own name — never the platform's.
-  const storeName = resolveStoreName(settings?.storeName, tenant.name);
+  /* BS.1 — on a brand's own domain the whole site is the brand's: its name
+   * is the title every page ends in, and its logo the tab icon. */
+  const ownBrand = await domainBrand(tenant);
+  const storeName = ownBrand?.name ?? resolveStoreName(settings?.storeName, tenant.name);
 
   const origin = await currentOrigin();
 
@@ -77,13 +81,17 @@ export async function generateMetadata({
      * template resolution upward, and it takes a `template` for children in
      * the same object, so both halves stay declared in one place. */
     title: { absolute: storeName, template: `%s · ${storeName}` },
-    description: settings?.storeDescription ?? undefined,
+    description: ownBrand
+      ? (ownBrand.site?.heroText || ownBrand.description || undefined)
+      : (settings?.storeDescription ?? undefined),
     /* A storefront is a shop. It is meant to be found — the product page has
      * said so since it was written; home and category never did and were
      * therefore excluded from search entirely. */
     robots: { index: true, follow: true },
     openGraph: { siteName: storeName },
-    ...(settings?.favicon ? { icons: { icon: settings.favicon } } : {}),
+    ...(ownBrand?.logo
+      ? { icons: { icon: ownBrand.logo } }
+      : settings?.favicon ? { icons: { icon: settings.favicon } } : {}),
   };
 }
 

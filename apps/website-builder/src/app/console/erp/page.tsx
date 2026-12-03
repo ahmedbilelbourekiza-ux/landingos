@@ -24,6 +24,7 @@ import { readSettings } from "@/lib/erp/settings";
 import {
   readDashboard, DASHBOARD_RANGES, isDashboardRange, type DashboardRange,
 } from "@/lib/erp/dashboard";
+import { readBrandScope, erpOrderBrandWhere, andBrand } from "@/lib/console/brand-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -76,6 +77,8 @@ export default async function ErpOverview({
   // `orderSort` and `rangeBounds` already apply to a stale bookmark.
   const range: DashboardRange = isDashboardRange(rangeParam) ? rangeParam : "today";
 
+  // BS.2 — the brand chosen in the console header narrows every order count.
+  const brandW = erpOrderBrandWhere(await readBrandScope(session.auth!.tenantId));
   const { alertMinutes, data, members } = await withTenant(
     session.auth!.tenantId,
     async (db) => {
@@ -86,7 +89,7 @@ export default async function ErpOverview({
 
       const data = await readDashboard(db, {
         range,
-        scope: orderScope(session),
+        scope: andBrand(orderScope(session), brandW),
         alertMinutes,
         /* EACH OF THESE IS THE PERMISSION ITS DESTINATION CHECKS, read off the
            manifest's own nav gates. A card that counts something correctly and

@@ -34,6 +34,7 @@ import {
 } from "@/lib/console/erp-strings";
 import { inventoryView } from "@/lib/erp/inventory";
 import { duplicateProductNames } from "@/lib/erp/product-stats";
+import { readBrandScope, catalogBrandWhere, andBrand } from "@/lib/console/brand-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -72,7 +73,11 @@ export default async function ErpProductsScreen({
      promising the two could not disagree; a copy is a promise nobody enforces,
      and the moment one side gained a filter the other would answer a different
      question about the same URL. */
-  const where = productWhere(params);
+  // BS.2 — the brand chosen in the console header narrows the catalogue.
+  const where = andBrand(
+    productWhere(params),
+    catalogBrandWhere(await readBrandScope(session.auth!.tenantId)),
+  );
 
   /* Whether the list is NARROWED, which decides the empty state's wording:
      "you have no products" and "nothing matches this filter" are different

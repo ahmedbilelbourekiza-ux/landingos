@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { can } from "@landingos/auth";
 import { forTenant } from "@landingos/db";
 
@@ -67,10 +69,25 @@ export default async function BuilderBrandsScreen() {
             header: t("builder.brands.brand"),
             cell: (b: any) => (
               <>
-                <span className="font-medium">{b.name}</span>
+                {canWrite ? (
+                  <Link href={`/console/builder/brands/${b.id}`} className="font-medium underline-offset-2 hover:underline">
+                    {b.name}
+                  </Link>
+                ) : (
+                  <span className="font-medium">{b.name}</span>
+                )}
                 <span className="mt-0.5 block font-mono text-xs text-muted-foreground">
-                  /{b.slug}
+                  /brand/{b.slug}
                 </span>
+                {canWrite ? (
+                  <Link
+                    href={`/console/builder/brands/${b.id}`}
+                    className="mt-1 inline-block text-xs text-primary underline-offset-2 hover:underline"
+                    data-testid="brand-site-link"
+                  >
+                    {t("builder.brandSite.edit")}
+                  </Link>
+                ) : null}
               </>
             ),
           },

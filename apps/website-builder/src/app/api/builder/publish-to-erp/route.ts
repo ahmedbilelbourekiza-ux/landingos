@@ -101,6 +101,7 @@ export const POST = tenantRoute("erp:products:write", async ({ db, req, session 
       // CAT.1 — the page's category NAME, so the Manager's own category
       // filter stops being empty for builder-created products.
       category: { select: { name: true } },
+      brand: { select: { name: true } },
     },
   });
 

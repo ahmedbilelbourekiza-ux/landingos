@@ -10,6 +10,109 @@ touched, any **migration**, and any **risk**.
 
 ---
 
+## BS.4 — the lab results show the lab's own paper — NOT DEPLOYED (dev only, 3 Dec 2026)
+
+**What.** A brand's lab section now carries photographs of the actual reports,
+not only the brand's words about them.
+
+- Each lab row (one honey) takes up to 6 photos of its report, `rows[].images`.
+  On the brand home they sit under «ورقة التحليل» as thumbnails.
+- The section takes up to 12 more documents with captions,
+  `documents[{url, caption}]`, shown as a gallery under the conclusion.
+- Tapping a photo opens it full screen through CSS `:target`, with no
+  JavaScript. «رجوع» or the phone's back button returns to that honey's card.
+  «افتح الصورة كاملة» opens the original file for zooming.
+- In the editor, each lab row and the documents list have an "Upload a photo"
+  button. Photos can be reordered and removed. Uploads go through
+  `/api/builder/upload`: `ImageInput` gained an `endpoint` prop, and the ERP's
+  default stays `/api/erp/uploads`.
+
+**Why.** «دايمن شوف التحاليل قبل ما تشري» asks the shopper to check the
+analysis, so the site has to show it.
+
+**Safety.** These addresses end up in an `href`, so the schema accepts only
+`https://…`/`http://…` or a same-site path such as `/uploads/…`.
+`javascript:`, `data:` and `//host` are refused. Tested.
+
+**Files.** `lib/brand-site/schema.ts`, `lib/brand-site/labels.ts`,
+`components/brand-site/brand-home.tsx`,
+`components/console/builder/brand-site-editor.tsx`,
+`components/console/erp/image-input.tsx`, i18n en/ar/fr (8 keys each),
+`test/brand-site.test.ts` (+4 tests).
+
+**Migration.** None (`Brand.site` is JSON). Existing documents read with empty
+lists.
+
+**Verified.**
+- brand-site tests 9/9; i18n 22/22; tsc at the 275 baseline.
+- In the browser: uploaded a labelled TEST image into a row and the gallery,
+  saved, and saw both on the phone-size brand home. Opened and closed the
+  full-screen view. Then removed both test images and saved again.
+
+## BS.1–BS.3 — a brand is its own website; one brand selector scopes every console module — NOT DEPLOYED (dev only, 2 Dec 2026)
+
+> **The ask:** each brand (first: SELLIORA MIEL, the honey gift boxes)
+> should look like an independent website — its home shows only its own
+> products, never the store's other products or another brand's — and the
+> order manager / website builder should let the merchant pick a brand first
+> and then see only that brand's orders, products, stock, finance, pages…
+>
+> **BS.1 — brand websites.** `Brand.site` (Json) holds the brand's look
+> (6 colours, Cairo font, monogram), home sections (products, text, steps,
+> lab results, FAQ, photo), product-card colours, footer, thank-you line
+> and socials — one zod schema (`lib/brand-site/schema.ts`), strict on write
+> (brands PATCH), tolerant on read (a bad section is dropped, never the
+> shop). Home at `<store>/brand/<slug>` (`components/brand-site/brand-home.tsx`,
+> server-rendered, no JS; marked PLACEHOLDER frames where a photo is
+> missing). `TenantDomain.brandId` makes a verified domain the brand's own
+> site: `/` is the brand home, and only that brand's pages answer —
+> another brand's page, an unbranded page, `/category/*` all 404; its
+> sitemap lists only the brand. The isolation rule lives once in
+> `lib/storefront/brand.ts`. On the store host, branded pages still answer
+> by slug (live ads keep working) but their "home" and the thank-you
+> "continue" link go to the BRAND home; the store home and categories list
+> only unbranded products. A brand page wears the brand theme when it has
+> none of its own, carries the slogan in the announcement bar, uses the
+> brand's socials, and replaces the template's hard-coded «ضمان 30 يوم ·
+> توصيل 24-72 ساعة» strip with «الدفع عند الاستلام» / «رسوم التوصيل تبان كي
+> تختار الولاية» (unbranded pages unchanged). Console: Brands → *Edit
+> website* (`/console/builder/brands/[id]`), incl. binding a domain
+> (`PUT /api/platform/domains/[id]/brand`, domains permission). Deleting a
+> brand frees its domain.
+>
+> **BS.2 — brand scope in the console.** A header selector
+> (`brand-scope-switcher.tsx`, cookie `los_brand`) narrows: ERP home,
+> orders (list, API, stats, export), queue, analytics, follow-up,
+> shipments, products (screen + API), inventory, calculator; builder home,
+> pages, orders, abandoned carts, traffic analytics. A VIEW filter only —
+> never authorization. ERP rows match by brand NAME (free-text columns) or,
+> for storefront orders, through the sale's/cart's page. Storefront sales,
+> abandoned-cart leads and publish-to-Manager now write the brand name onto
+> the ERP row; renaming a brand rewrites those columns in the same
+> transaction. Not scoped: clients, carriers, sales channels, agents.
+>
+> **BS.3 — SELLIORA MIEL content.** `scripts/brand-site/selliora-miel.ts
+> <tenant> [--with-orange-page]` (idempotent) writes the brand and, if
+> asked, bundle 1 (orange, 8 900 دج) — every line from the owner's brief:
+> lab numbers exactly as reported, no region, no reviews, no delivery
+> amount, no medical claim. Bundles 2–6 are not created (prices are
+> PLACEHOLDER). Run on dev `demo` only.
+>
+> **Migration (additive):** `ALTER TABLE "Brand" ADD COLUMN "site" JSONB;
+> ALTER TABLE "TenantDomain" ADD COLUMN "brandId" TEXT;` — applied to dev
+> with `db execute` (OFF.1 drift untouched); prod NOT applied.
+>
+> **Verified:** tsc at the 275 baseline; build green; brand-site unit test
+> 5/5; builder-brands + console-shell + storefront 154/154 against a harness
+> server; ERP screens/orders/analytics/export/catalog/abandoned-bridge/
+> finance/listing 440/472 in one combined run, the failing files
+> (export, catalog) then 31/31 and 115/115 alone — timeouts under load, not
+> regressions; storefront isolation driven by HTTP on the platform host and on a
+> brand-bound `.test` domain (Host header). Console screens were NOT driven
+> in a browser (no dev login available in this session).
+
+---
+
 ## CAPI.2 — server events name the page the shopper saw on a custom domain; one PageView per page — DEPLOYED 24 Oct 2026, live 15:23:28 UTC (`35cf03b`)
 
 > **The report:** a real Purchase from the honey page (`selliora1.com/

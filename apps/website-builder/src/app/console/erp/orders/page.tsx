@@ -33,6 +33,7 @@ import {
 import { ORDER_SORT_FIELDS } from "@/lib/erp/sort-fields";
 import { readSettings } from "@/lib/erp/settings";
 import { exportWhere } from "@/lib/erp/export";
+import { readBrandScope, erpOrderBrandWhere } from "@/lib/console/brand-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -81,7 +82,9 @@ export default async function ErpOrdersScreen({
   // list that now has three must not show an empty table — an empty table reads
   // as "no matches", which is a lie about the data.
   const page = Math.max(1, Number(params.get("page")) || 1);
-  const where = scopedWhere(session, orderFilters(params));
+  // BS.2 — the brand chosen in the console header narrows the whole book.
+  const brandW = erpOrderBrandWhere(await readBrandScope(session.auth!.tenantId));
+  const where = scopedWhere(session, orderFilters(params), brandW);
 
   const {
     orders, total, members, carriers, confirmedCount, alertMinutes, flagged, notes,
@@ -180,7 +183,7 @@ export default async function ErpOrdersScreen({
     // Counted through `exportWhere`, so this number and the file cannot
     // disagree about what the link does.
     confirmedCount: await db.fulfillmentOrder.count({
-      where: exportWhere(session, params, "zr"),
+      where: exportWhere(session, params, "zr", undefined, brandW),
     }),
     };
   });

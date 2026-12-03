@@ -25,6 +25,7 @@ import { KpiTile } from "@/components/console/erp/dashboard-parts";
 import {
   PageHeader, PageBody, Section, Notice, EmptyState, Stat, StatGrid,
 } from "@/components/console/ui/primitives";
+import { readBrandScope, pageBrandWhere, viaPageBrandWhere, andBrand } from "@/lib/console/brand-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -71,6 +72,12 @@ export default async function BuilderOverview() {
   const trafficPrev = previousWindow(trafficRange);
   const inWeek = { createdAt: { gte: trafficRange.since, lt: trafficRange.until } };
   const inPrev = { createdAt: { gte: trafficPrev.since, lt: trafficPrev.until } };
+  /* BS.2 — the brand chosen in the console header narrows every figure here
+     that belongs to pages: pages themselves, their orders, carts and views.
+     Ad spend stays account-wide (it is not attributed to a page). */
+  const scope = await readBrandScope(session.auth!.tenantId);
+  const pageW = pageBrandWhere(scope);
+  const viaPage = viaPageBrandWhere(scope);
 
   const {
     pageGroups, orderGroups, abandoned, abandonedWithPhone, recent,
@@ -78,20 +85,22 @@ export default async function BuilderOverview() {
   } = await withTenant(
     session.auth!.tenantId,
     async (db) => ({
-      pageGroups: await db.landingPage.groupBy({ by: ["published"], _count: { _all: true } }),
+      pageGroups: await db.landingPage.groupBy({ by: ["published"], ...(pageW ? { where: pageW } : {}), _count: { _all: true } }),
       orderGroups: mayReadOrders
         ? await db.salesOrder.groupBy({
             by: ["status"],
+            ...(viaPage ? { where: viaPage } : {}),
             _count: { _all: true },
             _sum: { totalPrice: true },
           })
         : [],
-      abandoned: await db.draftOrder.count({ where: { convertedOrderId: null } }),
+      abandoned: await db.draftOrder.count({ where: andBrand({ convertedOrderId: null }, viaPage) }),
       abandonedWithPhone: await db.draftOrder.count({
-        where: { convertedOrderId: null, phone: { not: null } },
+        where: andBrand({ convertedOrderId: null, phone: { not: null } }, viaPage),
       }),
       recent: mayReadOrders
         ? await db.salesOrder.findMany({
+            ...(viaPage ? { where: viaPage } : {}),
             orderBy: { createdAt: "desc" },
             take: 8,
             select: {
@@ -110,13 +119,13 @@ export default async function BuilderOverview() {
          and this screen was specifically rebuilt (D-PM.1.3) to consolidate
          its counts after nine parallel bindings 500'd under suite load.
          Same binding, sequential, like everything above. */
-      weekViews: await (db as any).storefrontVisit.count({ where: inWeek }),
-      prevViews: await (db as any).storefrontVisit.count({ where: inPrev }),
-      weekOrders: mayReadOrders ? await db.salesOrder.count({ where: inWeek }) : 0,
-      prevOrders: mayReadOrders ? await db.salesOrder.count({ where: inPrev }) : 0,
+      weekViews: await (db as any).storefrontVisit.count({ where: andBrand(inWeek, viaPage) }),
+      prevViews: await (db as any).storefrontVisit.count({ where: andBrand(inPrev, viaPage) }),
+      weekOrders: mayReadOrders ? await db.salesOrder.count({ where: andBrand(inWeek, viaPage) }) : 0,
+      prevOrders: mayReadOrders ? await db.salesOrder.count({ where: andBrand(inPrev, viaPage) }) : 0,
       weekChannels: (await (db as any).storefrontVisit.groupBy({
         by: ["sourceChannel"],
-        where: inWeek,
+        where: andBrand(inWeek, viaPage),
         _count: { _all: true },
       })) as { sourceChannel: string; _count: { _all: number } }[],
       spend: await adSpendPanel(db as never, trafficRange, session.tenant?.currency ?? "DZD"),

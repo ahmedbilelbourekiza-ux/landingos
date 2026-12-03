@@ -11,6 +11,8 @@ import { cn } from "@/lib/utils";
 
 import { ProductSwitcher } from "./product-switcher";
 import { TenantSwitcher } from "./tenant-switcher";
+import { BrandScopeSwitcher } from "./brand-scope-switcher";
+import { readBrandScope } from "@/lib/console/brand-scope";
 import { LocaleSwitcher } from "./locale-switcher";
 import { ConsoleNav } from "./console-nav";
 import { ConsoleDrawer } from "./console-sidebar";
@@ -116,14 +118,24 @@ export async function ConsoleShell({
      direction: an operator hears their alerts rather than sitting in silence
      because a settings row could not be fetched. */
   let notifyPrefs = NOTIFY_DEFAULTS;
+  /* BS.2 — the brands the header's scope selector offers, and the one in
+     force. Same fallback as the badge: a failed read hides the selector
+     rather than failing the page. */
+  let brands: Array<{ id: string; name: string }> = [];
+  let activeBrandId: string | null = null;
   if (session.auth) {
     try {
       const read = await withTenant(session.auth.tenantId, async (db) => ({
         unread: await unreadCount(db, session.user.id),
         prefs: await readNotifyPrefs(db, session.user.id),
+        brands: productId
+          ? await (db as any).brand.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } })
+          : [],
       }));
       unread = read.unread;
       notifyPrefs = read.prefs;
+      brands = read.brands;
+      activeBrandId = brands.length ? ((await readBrandScope(session.auth.tenantId))?.id ?? null) : null;
     } catch (error) {
       console.error("[console] could not read the unread count", error);
     }
@@ -292,6 +304,13 @@ export async function ConsoleShell({
             activeId={session.tenant?.id ?? null}
             label={t("common.switchTenant")}
           />
+          {brands.length > 0 && (
+            <BrandScopeSwitcher
+              brands={brands}
+              activeId={activeBrandId}
+              labels={{ label: t("common.brandScope"), all: t("common.allBrands") }}
+            />
+          )}
           {/* PM.7 — the one lookup this product is opened for, if it declares
               one. The shell learns nothing about what is being searched: the
               path, the parameter and the placeholder all come off the manifest,

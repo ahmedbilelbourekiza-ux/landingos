@@ -33,6 +33,13 @@ export interface StorefrontTenant {
   readonly currency: string;
   /** True when reached through a linked custom domain rather than /slug. */
   readonly viaCustomDomain: boolean;
+  /**
+   * BS.1 — the brand the custom domain this request arrived on belongs to.
+   * Null on the platform host and on a whole-store domain. When set, the
+   * domain IS that brand's website: its root is the brand home and only that
+   * brand's pages answer (see lib/storefront/brand.ts).
+   */
+  readonly domainBrandId: string | null;
 }
 
 /**
@@ -226,6 +233,7 @@ export const tenantByDomain = cache(async (): Promise<StorefrontTenant | null> =
     locale: t.locale,
     currency: t.currency,
     viaCustomDomain: true,
+    domainBrandId: (domain as { brandId?: string | null }).brandId ?? null,
   };
 });
 
@@ -246,6 +254,7 @@ export const tenantBySlug = cache(async (slug: string): Promise<StorefrontTenant
     locale: t.locale,
     currency: t.currency,
     viaCustomDomain: false,
+    domainBrandId: null,
   };
 });
 
