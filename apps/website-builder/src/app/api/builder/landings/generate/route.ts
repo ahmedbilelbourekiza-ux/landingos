@@ -6,7 +6,7 @@ import { tenantRoute, apiOk, apiError } from "@/lib/api/route";
 import { triggerProductWebhook } from "@/lib/webhooks/tenant-triggers";
 import { isSafeUploadFilename } from "@/lib/uploads";
 import { completeWithProvider, AiCallError } from "@/lib/erp/ai-complete";
-import { readPlatformAiProvider } from "@/lib/platform/platform-ai";
+import { readPlatformAiProvider, platformCompletionConfig } from "@/lib/platform/platform-ai";
 import { reserveAiCall, settleAiCall, releaseAiCall } from "@/lib/erp/ai-quota";
 import {
   buildGenerationMessages,
@@ -168,15 +168,7 @@ export const POST = tenantRoute("website-builder:pages:write", async ({ db, req,
     let copy;
     try {
       const answer = await completeWithProvider(
-        {
-          type: provider.type,
-          baseUrl: provider.baseUrl,
-          apiKey: provider.apiKey,
-          defaultModel: provider.defaultModel,
-          temperature: provider.temperature ?? null,
-          maxTokens: provider.maxTokens ?? null,
-          timeoutMs: provider.timeoutMs ?? null,
-        },
+        platformCompletionConfig(provider),
         buildGenerationMessages(facts),
       );
       await settleAiCall(tenantId, usageEventId, {

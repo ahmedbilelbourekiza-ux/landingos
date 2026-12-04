@@ -4,6 +4,7 @@ import { asPlatform } from "@landingos/db";
 // build, and the suite (and the attended install script) import this module
 // from bare node.
 import { encryptToken, revealStoredSecret } from "../meta/crypto.ts";
+import type { AiCompletionConfig } from "../erp/ai-complete.ts";
 
 /* =============================================================================
  * PF.1 — the platform-level AI provider.
@@ -49,6 +50,26 @@ export interface PlatformAiProvider {
   readonly temperature?: number;
   readonly maxTokens?: number;
   readonly timeoutMs?: number;
+  /** RF.1 — tried with the same key when `defaultModel` stays busy or is
+   *  gone after its retries. Optional: rows stored before RF.1 have none. */
+  readonly fallbackModel?: string;
+}
+
+/** The one mapping from the stored credential to a completion config, so the
+ * three spending routes cannot drift on which fields they pass (they each
+ * built this object by hand before RF.1, and a new field would have reached
+ * only the routes someone remembered). */
+export function platformCompletionConfig(p: PlatformAiProvider): AiCompletionConfig {
+  return {
+    type: p.type,
+    baseUrl: p.baseUrl,
+    apiKey: p.apiKey,
+    defaultModel: p.defaultModel,
+    temperature: p.temperature ?? null,
+    maxTokens: p.maxTokens ?? null,
+    timeoutMs: p.timeoutMs ?? null,
+    fallbackModel: p.fallbackModel ?? null,
+  };
 }
 
 /** Encrypt + upsert the config row. The attended script calls this; tests

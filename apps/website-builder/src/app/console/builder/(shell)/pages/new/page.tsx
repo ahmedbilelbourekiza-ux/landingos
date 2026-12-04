@@ -55,6 +55,7 @@ export default async function NewLandingPage() {
   errors.SLUG_TAKEN = t("builder.newPage.slugTaken");
   errors.NO_AI_PROVIDER = t("builder.newPage.ai.noProvider");
   errors.AI_UPSTREAM_ERROR = t("builder.newPage.ai.upstreamFailed");
+  errors.AI_PROVIDER_BUSY = t("builder.newPage.ai.providerBusy");
   errors.AI_EMPTY_ANSWER = t("builder.newPage.ai.upstreamFailed");
   errors.AI_INVALID_OUTPUT = t("builder.newPage.ai.invalidOutput");
   errors.IMAGE_NOT_OWNED = t("builder.newPage.ai.imageNotOwned");

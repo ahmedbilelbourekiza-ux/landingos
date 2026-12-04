@@ -3,7 +3,7 @@ import { can } from "@landingos/auth";
 
 import { tenantRoute, apiOk, apiError } from "@/lib/api/route";
 import { completeWithProvider, AiCallError } from "@/lib/erp/ai-complete";
-import { readPlatformAiProvider } from "@/lib/platform/platform-ai";
+import { readPlatformAiProvider, platformCompletionConfig } from "@/lib/platform/platform-ai";
 import { reserveAiCall, settleAiCall } from "@/lib/erp/ai-quota";
 import {
   buildCategoryMessages,
@@ -90,15 +90,7 @@ export const POST = tenantRoute(
     afterCommit(async () => {
       try {
         const answer = await completeWithProvider(
-          {
-            type: provider.type,
-            baseUrl: provider.baseUrl,
-            apiKey: provider.apiKey,
-            defaultModel: provider.defaultModel,
-            temperature: provider.temperature ?? null,
-            maxTokens: provider.maxTokens ?? null,
-            timeoutMs: provider.timeoutMs ?? null,
-          },
+          platformCompletionConfig(provider),
           buildCategoryMessages({
             productName: parsed.data.productName,
             description: parsed.data.description ?? null,

@@ -13,6 +13,13 @@
  * preset (lib/erp/ai-providers.ts fills both when absent — the same
  * suggestions the removed tenant form used to prefill).
  *
+ * Optional (RF.1): PLATFORM_AI_FALLBACK_MODEL — a second model on the same
+ * provider and key, tried when the main one stays busy (429/5xx), times out
+ * or is retired (404) after its retries. Like the main model, its NAME is
+ * not checked by the connection test (a models-list call) — verify it
+ * against the provider's model docs, or with a real call, before relying
+ * on it.
+ *
  * Reads everything from the ENVIRONMENT of this one invocation (never stored
  * in any file), and — before storing anything — does two checks the removed
  * tenant route used to do:
@@ -77,7 +84,19 @@ if (reason) {
   process.exit(1);
 }
 
-const cfg: PlatformAiProvider = { type, apiKey, defaultModel, baseUrl };
+const fallbackModel = process.env.PLATFORM_AI_FALLBACK_MODEL?.trim() || "";
+if (fallbackModel && fallbackModel === defaultModel) {
+  console.error("PLATFORM_AI_FALLBACK_MODEL is the same as the main model — it would never help.");
+  process.exit(1);
+}
+
+const cfg: PlatformAiProvider = {
+  type,
+  apiKey,
+  defaultModel,
+  baseUrl,
+  ...(fallbackModel ? { fallbackModel } : {}),
+};
 
 if (process.env.PLATFORM_AI_SKIP_TEST === "1") {
   console.log("Connection test SKIPPED (PLATFORM_AI_SKIP_TEST=1).");
@@ -97,7 +116,9 @@ const row = await asPlatform().platformCredential.findUnique({
   select: { updatedAt: true },
 });
 console.log(
-  `Stored ${PLATFORM_AI_CREDENTIAL_KEY}: ${type} · ${defaultModel} · key ${maskToken(apiKey)}` +
+  `Stored ${PLATFORM_AI_CREDENTIAL_KEY}: ${type} · ${defaultModel}` +
+    (fallbackModel ? ` (fallback ${fallbackModel})` : " (no fallback)") +
+    ` · key ${maskToken(apiKey)}` +
     ` (encrypted at rest; updated ${row?.updatedAt.toISOString()}).`,
 );
 await disconnect();
