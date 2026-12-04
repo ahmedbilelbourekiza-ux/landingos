@@ -25,6 +25,8 @@ import {
   type AbuseVerdict,
 } from "@/lib/erp/order-abuse";
 import { checkoutMessage, type CheckoutErrorCode } from "@/lib/storefront/checkout-messages";
+import { scoreFakeOrder, loadDevicePriors, NOT_SCORED, type FakeVerdict } from "@/lib/erp/fake-score";
+import { repeatKeyOf, groupRepeat } from "@/lib/erp/repeat-orders";
 
 export const dynamic = "force-dynamic";
 
@@ -234,6 +236,9 @@ export async function POST(
        * plainly that it is an ERP feature. */
       const tenantHasErp = await hasErp(db);
       let abuse: AbuseVerdict = NO_ABUSE;
+      let fake: FakeVerdict = NOT_SCORED;
+      // FO.2 — set when this order joins an identical earlier order's group.
+      let isRepeat = false;
 
       if (tenantHasErp) {
         const settings = await readSettings(db);
@@ -254,6 +259,34 @@ export async function POST(
               abuse.counts,
             );
             return { error: fail(403, "ORDER_REFUSED", tenant.locale) };
+          }
+        }
+
+        /* FO.1 — the fake-order score. Independent of the SEC.12 limits
+         * above, which keep their own settings and their own refusals: this
+         * NEVER refuses. It only decides whether the order lands in Fake
+         * orders and whether its Purchase is held back from the ad platforms.
+         *
+         * Needs a device to compare against — with no token there is no
+         * "same device", and a shared connection on its own is deliberately
+         * not evidence (families, carriers). One indexed read. */
+        if (deviceToken) {
+          const priors = await loadDevicePriors(db, deviceToken, page.id, normalizePhone);
+          fake = scoreFakeOrder(
+            {
+              customerName: input.customerName,
+              phone: normalizePhone(input.phone) || input.phone,
+              wilaya: wilaya.name,
+              baladia: input.baladiaName,
+              address: input.address,
+              ipHash,
+            },
+            priors,
+          );
+          if (fake.flagged) {
+            console.warn(
+              `[fake-orders] ${tenant.slug}: score ${fake.score} (${fake.signals.map((x) => x.code).join("+")}); Purchase held back`,
+            );
           }
         }
       }
@@ -406,7 +439,7 @@ export async function POST(
       // Skipped for a tenant that does not hold the ERP, checked through the
       // registry so nothing here enumerates products.
       if (tenantHasErp) {
-        await fulfilmentFromSale(db, tenant.id, {
+        const fulfilment = await fulfilmentFromSale(db, tenant.id, {
           id: order.id,
           customerName: input.customerName,
           phone: input.phone,
@@ -426,7 +459,29 @@ export async function POST(
           // what INV.2's label needs — so the name is stable without widening
           // a permanent commercial record.
           variants: chosen.map((v: any) => ({ name: v.name, value: v.value })),
-        }, promoteDraftFulfilmentId, abuse.reason ? { reason: abuse.reason, flaggedAt: new Date() } : null);
+        },
+          promoteDraftFulfilmentId,
+          abuse.reason ? { reason: abuse.reason, flaggedAt: new Date() } : null,
+          fake.signals.length ? { score: fake.score, signals: fake.signals } : null,
+        );
+
+        /* FO.2 — an identical repeat of a recent order joins that order's
+         * group, so the list shows one entry with a count. Same transaction:
+         * the grouping and the order commit or roll back together. */
+        const repeat = await groupRepeat(
+          db,
+          fulfilment.id,
+          repeatKeyOf({
+            customerName: input.customerName,
+            phone: normalizePhone(input.phone) || input.phone,
+            wilaya: wilaya.name,
+            baladia: input.baladiaName,
+            address: input.address,
+            landingPageId: page.id,
+            variants: chosen.map((v: any) => ({ name: v.name, value: v.value })),
+          }),
+        );
+        isRepeat = repeat.groupId !== null;
       }
 
       return {
@@ -439,6 +494,10 @@ export async function POST(
         wilayaName: wilaya.name as string,
         // PX.1 — the Purchase goes only to the pixels ticked on THIS page.
         pageSelection: page.trackingIntegrationIds as unknown,
+        // FO.1 — a flagged order is not reported as a sale anywhere.
+        // FO.2 — nor is an identical repeat: the first order of the group
+        // already told the ad platforms about this purchase.
+        holdPurchase: fake.flagged || isRepeat,
       };
     });
 
@@ -466,36 +525,44 @@ export async function POST(
     // event_source_url for action_source "website", and a client-sent URL
     // would be a second spoofable input alongside the headers currentOrigin
     // already vets (LB.43).
-    const pageUrl = await storefrontPageUrl(tenant, result.pageSlug);
-    dispatchTrackingEvent(tenant.id, {
-      name: "Purchase",
-      eventId: result.order.id,
-      value: result.total.toNumber(),
-      currency: result.currency,
-      contentId: input.landingPageId,
-      contentName: result.pageTitle,
-      quantity: input.quantity,
-      customer: {
-        name: input.customerName,
-        phone: input.phone,
-        city: input.baladiaName,
-        state: result.wilayaName,
-      },
-      context: {
-        // SEC.10 — the END USER's address or nothing. Meta and TikTok match on
-        // this field, so a proxy's address is a confident wrong answer rather
-        // than a missing one; between 21 and 23 Aug this sent a private Render
-        // address on every order.
-        ip: endUserIp(req),
-        userAgent: req.headers.get("user-agent"),
-        fbc: input.fbc ?? null,
-        fbp: input.fbp ?? null,
-        ttclid: input.ttclid ?? null,
-        ttp: input.ttp ?? null,
-        gaClientId: input.gaClientId ?? null,
-        url: pageUrl,
-      },
-    }, { pageSelection: result.pageSelection });
+    //
+    // FO.1 / FO.2 — EXCEPT for an order the fake score flagged, or an
+    // identical repeat of a recent order. Reporting it would
+    // teach the ad platforms to find more people like the one faking orders,
+    // which is the damage this exists to stop. The thank-you page holds back
+    // its browser half by the same rule, so neither side reports it.
+    if (!result.holdPurchase) {
+      const pageUrl = await storefrontPageUrl(tenant, result.pageSlug);
+      dispatchTrackingEvent(tenant.id, {
+        name: "Purchase",
+        eventId: result.order.id,
+        value: result.total.toNumber(),
+        currency: result.currency,
+        contentId: input.landingPageId,
+        contentName: result.pageTitle,
+        quantity: input.quantity,
+        customer: {
+          name: input.customerName,
+          phone: input.phone,
+          city: input.baladiaName,
+          state: result.wilayaName,
+        },
+        context: {
+          // SEC.10 — the END USER's address or nothing. Meta and TikTok match on
+          // this field, so a proxy's address is a confident wrong answer rather
+          // than a missing one; between 21 and 23 Aug this sent a private Render
+          // address on every order.
+          ip: endUserIp(req),
+          userAgent: req.headers.get("user-agent"),
+          fbc: input.fbc ?? null,
+          fbp: input.fbp ?? null,
+          ttclid: input.ttclid ?? null,
+          ttp: input.ttp ?? null,
+          gaClientId: input.gaClientId ?? null,
+          url: pageUrl,
+        },
+      }, { pageSelection: result.pageSelection });
+    }
 
     return NextResponse.json(
       { success: true, data: { id: result.order.id, total: String(result.total) } },

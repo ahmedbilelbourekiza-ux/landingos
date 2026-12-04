@@ -10,6 +10,109 @@ touched, any **migration**, and any **risk**.
 
 ---
 
+## FO.4 — real reorders count: a repeat within a day is a duplicate, the same phone number never flags
+
+**Branch `fo4-reorders`, NOT DEPLOYED. Zero migrations, no env change.**
+
+**Why.** Consumables (honey) are reordered by the same customer. Two rules
+caught real customers: an identical order within 30 days was folded as a
+duplicate and its Purchase held from Meta, and a gift to a relative from the
+customer's own number (new name + new place + same connection = 55) was
+flagged as fake.
+
+**What.**
+- `lib/erp/repeat-orders.ts` — identical orders group only within 24 hours
+  (`REPEAT_WINDOW_HOURS`, was 30 days): a double tap is a duplicate, a
+  reorder days later is a new sale, its own row, reported to Meta.
+- `lib/erp/fake-score.ts` — an order that keeps a phone number this device
+  already used for this product is not scored, whatever else changed. A
+  mistyped number fixed by reordering scores 35 + 10 = 45: not flagged.
+- `lib/erp/fake-story.ts` — the timeline says "same phone number — not
+  counted" for those changes (en/fr/ar).
+
+**Risk.** Someone faking orders who keeps one real number is no longer
+flagged — but every such order rings the same person when confirmed.
+
+---
+
+## FO.3 — Fake orders tell each device's story, score per product, and show their percentage everywhere
+
+**Branch `fo3-fake-story`, NOT DEPLOYED. Zero migrations, no env change.**
+
+**Why.** The first real test on production (4 Dec 2026): orders of three
+different products from one phone were compared with each other and scored,
+so a family ordering different things looked like one person inventing
+customers. And the card listed orders from August and October without
+saying which were compared, what changed, or what each change cost.
+
+**What.**
+- `lib/erp/fake-score.ts` — `loadDevicePriors` takes the landing page:
+  an order is compared ONLY with the same device's earlier orders of the
+  SAME product (60 days). Other products add no points.
+- `lib/erp/fake-story.ts` (new, pure) — `buildStory`: per order, what changed
+  against the previous order (phone, name, wilaya, commune, address,
+  product), the stored points behind each change or why it earned none
+  (different product, first of this product, already used, part of the new
+  place), supporting points (connection, repeat), which earlier orders it
+  was compared with, whether it is outside the 60-day window, its fake %,
+  and its Meta status (reported / held as fake / held as identical repeat).
+- `lib/erp/fake-orders.ts` — cards built from the story, sorted by fake %
+  (highest first), `min`/`max` range; `loadFakePercents` for the badges.
+- Fake orders screen — a timeline per card, the window start, and a
+  min/max % filter. Order list and order page — a "Fake N%" badge on
+  flagged orders (`data-badge="fake-percent"`, `order-fake-percent`).
+- Strings in en/fr/ar.
+
+**Risk.** Orders scored before FO.3 keep the points they were given then
+(the stored score decided their Meta hold); only new orders use the
+per-product rule.
+
+---
+
+## RF.1 — AI calls retry transient failures and can fall back to a second model
+
+**Branch `fix/ai-retry-fallback`, NOT DEPLOYED. Zero migrations, no env change.**
+
+**Why.** Dec 2026: the Traffic screen's Analyze answered `AI_UPSTREAM_ERROR
+"Provider error 503."` for two days — Google's "model overloaded". The cause
+on our side: `completeWithProvider` made exactly ONE request, so every
+transient capacity blip reached the merchant as a failure.
+
+**What.**
+- `lib/erp/ai-complete.ts` — `completeWithProvider` now retries the same
+  model on 408/429/500/502/503/504 and on a dropped connection (3 attempts,
+  jittered ~1s/~3s backoff, a provider's `Retry-After` honoured up to 10s),
+  then falls back to `fallbackModel` (2 attempts) when the last failure was
+  retryable, a timeout, or 404 (model retired). Never retried, never fallen
+  back: 400/401/403, SEC.7 refusals, non-JSON, truncated and empty answers.
+  Everything sits inside a 150s total budget. 429/503 that never clear now
+  answer `AI_PROVIDER_BUSY` (the screens say "overloaded, try again in a few
+  minutes"); other failures keep `AI_UPSTREAM_ERROR`. Error messages name
+  the attempts and models, never the key. `AiAnswer` gains `model`,
+  `attempts`, `usedFallback`.
+- `lib/platform/platform-ai.ts` — optional `fallbackModel` on the stored
+  credential (pre-RF.1 rows read as "no fallback") and
+  `platformCompletionConfig()`, now the ONE mapping the three spending
+  routes (analyze, generate, categories/suggest) use instead of three
+  hand-built copies.
+- Analyze stores the model that actually answered on `LandingInsight.model`.
+- `scripts/set-platform-ai-provider.ts` — `PLATFORM_AI_FALLBACK_MODEL`.
+- i18n `builder.newPage.ai.providerBusy` ×3, mapped on the Traffic screen
+  and the new-page screen.
+
+**Quota.** Unchanged: routes reserve one `AiUsageEvent` per merchant action
+before the call, however many provider requests it takes. Note the
+provider-side cost: Google counts each retried request against the key's
+own rate limits.
+
+**Tests.** `apps/website-builder/test/ai-retry.test.ts` NEW 16/0 (local stub
+provider, injected clock — no DB, no server); builder-ai 14/0 (pure half;
+e2e half needs the running server); i18n messages 22/0.
+
+**To use the fallback in production (the operator's step, after deploy):**
+re-run the install script with `PLATFORM_AI_FALLBACK_MODEL=<model>` — the
+retry half works without it.
+
 ## BS.4 — the lab results show the lab's own paper — NOT DEPLOYED (dev only, 3 Dec 2026)
 
 **What.** A brand's lab section now carries photographs of the actual reports,

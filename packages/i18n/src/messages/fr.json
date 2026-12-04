@@ -316,6 +316,7 @@
         "noProvider": "L'IA n'est pas activée sur cette plateforme.",
         "notConfigured": "La génération par IA n'est pas encore activée sur cette plateforme.",
         "upstreamFailed": "Le fournisseur d'IA est injoignable — réessayez.",
+        "providerBusy": "Le fournisseur d'IA est surchargé en ce moment. Nous avons réessayé plusieurs fois — réessayez dans quelques minutes.",
         "invalidOutput": "La réponse de l'IA n'a pas pu être utilisée — réessayez.",
         "imageNotOwned": "Les photos doivent d'abord être téléversées dans cette boutique.",
         "removePhoto": "Retirer la photo",
@@ -726,6 +727,7 @@
       "shipments": "Expéditions",
       "carriers": "Transporteurs",
       "followUp": "Suivi",
+      "fakeOrders": "Fausses commandes",
       "finance": "Finances",
       "agents": "Agents",
       "automation": "Automatisation",
@@ -806,7 +808,10 @@
       "express": "Livraison express",
       "marketer": "Marketeur",
       "brand": "Marque",
-      "orderedOnStore": "Commandé sur la boutique"
+      "orderedOnStore": "Commandé sur la boutique",
+      "repeatCount": "{count} commandes identiques de ce client",
+      "repeatExpand": "Afficher les commandes identiques précédentes",
+      "repeatEarlier": "Commandes identiques précédentes"
     },
     "row": {
       "overdue": "En retard",
@@ -972,6 +977,80 @@
       "inHours": "dans {n} h",
       "overdueBy": "{n} min de retard",
       "dueNow": "à faire maintenant"
+    },
+    "fakeOrders": {
+      "title": "Fausses commandes",
+      "intro": "Appareils dont les commandes du même produit changent sans cesse de nom, de numéro ou d'adresse. Les commandes de produits différents ne sont jamais comparées — une famille commande des choses différentes depuis un même téléphone. Les commandes signalées ne sont pas envoyées à Meta ni aux autres plateformes publicitaires ; la première commande d'un appareil l'est toujours. Rien ici n'est refusé ni annulé.",
+      "none": "Aucun appareil suspect pour le moment.",
+      "managersOnly": "Seuls les membres qui voient toutes les commandes peuvent examiner les fausses commandes.",
+      "score": "score {score}",
+      "ordersFromDevice": "{count} commandes depuis un même appareil",
+      "real": "Vrai client",
+      "fake": "Fausse confirmée",
+      "adsSent": "Envoyée",
+      "adsHeld": "Retenue",
+      "signal": {
+        "phone": "Nouveau numéro sur le même appareil",
+        "name": "Nouveau nom sur le même appareil",
+        "place": "Nouvelle wilaya ou commune sur le même appareil",
+        "street": "Nouvelle adresse sur le même appareil",
+        "connection": "Même connexion qu'une commande précédente",
+        "repeat": "3 commandes ou plus de ce produit depuis cet appareil"
+      },
+      "col": {
+        "date": "Date",
+        "customer": "Nom",
+        "phone": "Téléphone",
+        "address": "Adresse",
+        "connection": "Connexion",
+        "total": "Total",
+        "ads": "Pubs (Meta)",
+        "order": "Commande"
+      },
+      "percent": "Fraude {percent} %",
+      "story": {
+        "first": "Première commande de cet appareil",
+        "unchanged": "Mêmes informations que la commande précédente",
+        "product": "Produit",
+        "field": {
+          "phone": "Téléphone",
+          "name": "Nom",
+          "wilaya": "Wilaya",
+          "commune": "Commune",
+          "address": "Adresse",
+          "product": "Produit"
+        },
+        "note": {
+          "scored": "compté",
+          "otherProduct": "autre produit — jamais compté",
+          "firstOfProduct": "première commande de ce produit — rien à comparer",
+          "samePhone": "même numéro de téléphone — non compté",
+          "seenBefore": "déjà utilisé sur une commande précédente de ce produit",
+          "samePlace": "fait partie du nouveau lieu",
+          "notCounted": "non compté"
+        },
+        "extra": "Compté aussi",
+        "compared": "Comparée avec la commande {list} (même produit, 60 jours précédents)",
+        "notCompared": "Comparée avec aucune commande précédente",
+        "outside": "Hors de la fenêtre de 60 jours",
+        "window": "Fenêtre de 60 jours : les commandes à partir du {date} sont comparées. Les plus anciennes sont grisées et n'ont jamais été comparées avec la plus récente.",
+        "orderPercent": "{percent} % à cette commande",
+        "score": "Score {score}",
+        "meta": {
+          "sent": "Meta : envoyée",
+          "heldFake": "Meta : retenue (fausse)",
+          "heldRepeat": "Meta : retenue (répétition identique)"
+        },
+        "open": "Ouvrir la commande"
+      },
+      "filter": {
+        "min": "% min",
+        "max": "% max",
+        "apply": "Filtrer",
+        "clear": "Effacer",
+        "sorted": "Pourcentage le plus élevé en premier",
+        "none": "Aucune carte dans cette plage."
+      }
     },
     "finance": {
       "title": "Finances",

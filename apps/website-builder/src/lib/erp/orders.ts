@@ -237,6 +237,8 @@ export const ORDER_LIST_SELECT = {
   product: true, productVariant: true, quantity: true,
   price: true, status: true, orderType: true, classification: true,
   reviewReason: true, reviewFlaggedAt: true,
+  // FO.2 — which repeat group the row heads, for the list's count badge.
+  repeatGroupId: true,
   agentUserId: true, followupUserId: true, followupAssignedAt: true,
   carrierCode: true, deliveryStatus: true, deliveryOutcome: true, deliveryOutcomeAt: true,
   trackingNumber: true, shipmentId: true,

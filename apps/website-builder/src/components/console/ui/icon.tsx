@@ -2,7 +2,7 @@ import {
   BarChart3, BellRing, Box, Briefcase, Calculator, ChevronDown, ChevronsUpDown,
   ClipboardList, FileText, FolderOpen, LayoutDashboard, LayoutTemplate, Layers,
   LineChart, Package, Palette, PhoneCall, PhoneMissed, Route, Settings, Sparkles,
-  Store, Tag, Truck, UserCog, Users, CircleDashed,
+  ShieldAlert, Store, Tag, Truck, UserCog, Users, CircleDashed,
   type LucideIcon,
 } from "lucide-react";
 
@@ -51,6 +51,7 @@ const ICONS: Record<string, LucideIcon> = {
   "phone-missed": PhoneMissed,
   route: Route,
   settings: Settings,
+  "shield-alert": ShieldAlert,
   sparkles: Sparkles,
   store: Store,
   tag: Tag,

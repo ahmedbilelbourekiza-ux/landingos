@@ -316,6 +316,7 @@
         "noProvider": "AI is not enabled on this platform.",
         "notConfigured": "AI generation is not enabled on this platform yet.",
         "upstreamFailed": "The AI provider could not be reached — try again.",
+        "providerBusy": "The AI provider is overloaded right now. We tried several times — try again in a few minutes.",
         "invalidOutput": "The AI answer could not be used — try again.",
         "imageNotOwned": "Photos must be uploaded to this store first.",
         "removePhoto": "Remove photo",
@@ -726,6 +727,7 @@
       "shipments": "Shipments",
       "carriers": "Carriers",
       "followUp": "Follow-up",
+      "fakeOrders": "Fake orders",
       "finance": "Finance",
       "agents": "Agents",
       "automation": "Automation",
@@ -806,7 +808,10 @@
       "express": "Express delivery",
       "marketer": "Marketer",
       "brand": "Brand",
-      "orderedOnStore": "Ordered on the store"
+      "orderedOnStore": "Ordered on the store",
+      "repeatCount": "{count} identical orders from this customer",
+      "repeatExpand": "Show the earlier identical orders",
+      "repeatEarlier": "Earlier identical orders"
     },
     "row": {
       "overdue": "Overdue",
@@ -972,6 +977,80 @@
       "inHours": "in {n} h",
       "overdueBy": "{n} min overdue",
       "dueNow": "due now"
+    },
+    "fakeOrders": {
+      "title": "Fake orders",
+      "intro": "Devices whose orders of the same product keep changing the name, phone number or address. Orders of different products are never compared — families order different things on one phone. Flagged orders are not reported to Meta or the other ad platforms; the first order from a device always is. Nothing here is refused or cancelled.",
+      "none": "No suspicious devices right now.",
+      "managersOnly": "Only members who see every order can review fake orders.",
+      "score": "score {score}",
+      "ordersFromDevice": "{count} orders from one device",
+      "real": "Real customer",
+      "fake": "Confirmed fake",
+      "adsSent": "Reported",
+      "adsHeld": "Held back",
+      "signal": {
+        "phone": "New phone number on the same device",
+        "name": "New name on the same device",
+        "place": "New wilaya or commune on the same device",
+        "street": "New street address on the same device",
+        "connection": "Same connection as an earlier order",
+        "repeat": "3 or more orders of this product from this device"
+      },
+      "col": {
+        "date": "Date",
+        "customer": "Name",
+        "phone": "Phone",
+        "address": "Address",
+        "connection": "Connection",
+        "total": "Total",
+        "ads": "Ads (Meta)",
+        "order": "Order"
+      },
+      "percent": "Fake {percent}%",
+      "story": {
+        "first": "First order from this device",
+        "unchanged": "Same details as the previous order",
+        "product": "Product",
+        "field": {
+          "phone": "Phone",
+          "name": "Name",
+          "wilaya": "Wilaya",
+          "commune": "Commune",
+          "address": "Address",
+          "product": "Product"
+        },
+        "note": {
+          "scored": "counted",
+          "otherProduct": "different product — never counted",
+          "firstOfProduct": "first order of this product — nothing to compare with",
+          "samePhone": "same phone number — not counted",
+          "seenBefore": "already used on an earlier order of this product",
+          "samePlace": "part of the new place",
+          "notCounted": "not counted"
+        },
+        "extra": "Also counted",
+        "compared": "Compared with order {list} (same product, previous 60 days)",
+        "notCompared": "Compared with no earlier order",
+        "outside": "Outside the 60-day window",
+        "window": "60-day window: orders from {date} onward are compared. Older orders are greyed out and were never compared with the newest one.",
+        "orderPercent": "{percent}% at this order",
+        "score": "Score {score}",
+        "meta": {
+          "sent": "Meta: reported",
+          "heldFake": "Meta: held back (fake)",
+          "heldRepeat": "Meta: held back (identical repeat)"
+        },
+        "open": "Open order"
+      },
+      "filter": {
+        "min": "Min %",
+        "max": "Max %",
+        "apply": "Filter",
+        "clear": "Clear",
+        "sorted": "Highest fake percentage first",
+        "none": "No card in this range."
+      }
     },
     "finance": {
       "title": "Finance",

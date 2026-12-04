@@ -401,6 +401,7 @@ export default async function BuilderAnalyticsScreen({
   const insightErrors = actionErrors(t);
   insightErrors.NO_AI_PROVIDER = t("builder.newPage.ai.noProvider");
   insightErrors.AI_UPSTREAM_ERROR = t("builder.newPage.ai.upstreamFailed");
+  insightErrors.AI_PROVIDER_BUSY = t("builder.newPage.ai.providerBusy");
   insightErrors.AI_EMPTY_ANSWER = t("builder.newPage.ai.upstreamFailed");
   insightErrors.AI_INVALID_OUTPUT = t("builder.analytics.insightRefused");
   insightErrors.AI_QUOTA_EXCEEDED = t("builder.newPage.ai.quotaExceeded");

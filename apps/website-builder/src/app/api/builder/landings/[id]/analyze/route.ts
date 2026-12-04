@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { tenantRoute, apiOk, apiError } from "@/lib/api/route";
 import { completeWithProvider, AiCallError } from "@/lib/erp/ai-complete";
-import { readPlatformAiProvider } from "@/lib/platform/platform-ai";
+import { readPlatformAiProvider, platformCompletionConfig } from "@/lib/platform/platform-ai";
 import { reserveAiCall, settleAiCall } from "@/lib/erp/ai-quota";
 import { buildInsightSummary } from "@/lib/builder/insight-summary";
 import {
@@ -142,17 +142,10 @@ export const POST = tenantRoute<Params>("website-builder:pages:write", async ({ 
 
   afterCommit(async () => {
     let recommendations;
+    let answeredBy = provider.defaultModel;
     try {
       const answer = await completeWithProvider(
-        {
-          type: provider.type,
-          baseUrl: provider.baseUrl,
-          apiKey: provider.apiKey,
-          defaultModel: provider.defaultModel,
-          temperature: provider.temperature ?? null,
-          maxTokens: provider.maxTokens ?? null,
-          timeoutMs: provider.timeoutMs ?? null,
-        },
+        platformCompletionConfig(provider),
         /* TR.1 — the advice comes back in the language the console is read
            in. The user's own choice wins over the tenant's, matching how
            every other screen resolves locale; the tenant's is the fallback
@@ -164,6 +157,9 @@ export const POST = tenantRoute<Params>("website-builder:pages:write", async ({ 
         promptTokens: answer.usage.promptTokens,
         completionTokens: answer.usage.completionTokens,
       });
+      // RF.1 — the stored insight names the model that actually answered,
+      // which is the fallback's when the main model was busy.
+      answeredBy = answer.model;
       recommendations = parseInsightAnswer(answer.text, summary);
     } catch (error) {
       if (error instanceof InsightParseError) {
@@ -187,7 +183,7 @@ export const POST = tenantRoute<Params>("website-builder:pages:write", async ({ 
           inputSummary: summary as never,
           recommendations: recommendations as never,
           provider: provider.type,
-          model: provider.defaultModel,
+          model: answeredBy,
         },
         select: { id: true, windowDays: true, recommendations: true, createdAt: true },
       }),

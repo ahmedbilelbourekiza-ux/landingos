@@ -115,6 +115,9 @@ export const erp: ProductManifest = {
     // never shown again by anything.
     { id: 'sales-channels', titleKey: 'erp.nav.channels', path: 'sales-channels', icon: 'store', permission: 'erp:settings:write', group: 'erp.navGroup.fulfilment' },
     { id: 'follow-up', titleKey: 'erp.nav.followUp', path: 'follow-up', icon: 'bell-ring', permission: 'erp:orders:write', group: 'erp.navGroup.work' },
+    // FO.1. Devices whose orders keep changing name, phone or address. Gated
+    // like the queue; the screen itself shows cards only to whole-book members.
+    { id: 'fake-orders', titleKey: 'erp.nav.fakeOrders', path: 'fake-orders', icon: 'shield-alert', permission: 'erp:orders:write', group: 'erp.navGroup.work' },
     // LP.13. Gated on `erp:orders:read`, which every member holds — deliberately:
     // the rows are RECORD-SCOPED, so an agent gets the analytics of their own
     // queue (their own confirmation rate, which is what they are measured on)

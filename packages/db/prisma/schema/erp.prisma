@@ -174,6 +174,50 @@ model FulfillmentOrder {
   reviewReason    String?
   reviewFlaggedAt DateTime?
 
+  /* FO.1 — the fake-order score: a SECOND machine suspicion, separate from
+   * SEC.12's limits, which stay exactly as they were.
+   *
+   * SEC.12 counts orders. This one looks at BEHAVIOUR: the same device (the
+   * storefront's visitor id) placing orders under a changed name, phone or
+   * address. A repeat with the same details is a normal returning customer
+   * and scores 0; a shared connection alone is a family or a carrier and is
+   * never a signal by itself.
+   *
+   * `fakeScore` is 0–100, null when the device had no earlier order to
+   * compare with. `fakeSignals` is `[{ code, points }]` — the reasons behind
+   * the score, so the Fake orders card can say WHY. At or above
+   * FAKE_SCORE_FLAG (lib/erp/fake-score.ts) the order is in the Fake orders
+   * section and its Purchase is held back from the ad platforms.
+   *
+   * `fakeReview` is the human's answer on that screen: null (waiting),
+   * "real" or "fake". "fake" ALSO writes `classification` above, because
+   * that is the column every fake-rate report already reads.
+   */
+  fakeScore      Int?
+  fakeSignals    Json?
+  fakeReview     String?
+  fakeReviewedAt DateTime?
+
+  /* FO.2 — identical repeats, shown as ONE entry in the order list.
+   *
+   * `repeatKey` is a hash of the customer's folded details plus the product
+   * and options (lib/erp/repeat-orders.ts). A storefront order whose key
+   * matches an order from the last 30 days joins its group: every member
+   * carries the group's `repeatGroupId` (the first order's id), and every
+   * member but the NEWEST has `repeatCollapsed` set, so the list shows the
+   * newest with a count and the earlier ones open out beneath it.
+   *
+   * A member that is not the first order (`repeatGroupId` != its own id) had
+   * its Purchase held back from the ad platforms at checkout.
+   *
+   * Nothing is deleted: collapsed orders keep their
+   * status, appear in search, filters, exports and analytics, and are only
+   * folded away in the unfiltered list.
+   */
+  repeatKey       String?
+  repeatGroupId   String?
+  repeatCollapsed Boolean @default(false)
+
   // --- delivery --------------------------------------------------------
   carrierCode     String? // was `delivery`, holding a provider CODE
   carrierId       String? // was providerId
@@ -216,6 +260,11 @@ model FulfillmentOrder {
   @@index([tenantId, deliveryOutcome, deliveryOutcomeAt])
   @@index([tenantId, followupUserId, callReminderStatus])
   @@index([tenantId, salesChannelId])
+  // FO.1 — the Fake orders screen reads "scored at or above the line".
+  @@index([tenantId, fakeScore])
+  // FO.2 — "an identical order lately" at checkout, and a group's members.
+  @@index([tenantId, repeatKey, createdAt])
+  @@index([tenantId, repeatGroupId])
 }
 
 // One confirmation-call attempt against an order.
