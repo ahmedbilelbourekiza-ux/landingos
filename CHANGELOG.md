@@ -10,6 +10,51 @@ touched, any **migration**, and any **risk**.
 
 ---
 
+## SM.1 — SELLIORA MIEL set up on production (hidden), the test page removed — production data only, 4–5 Dec 2026
+
+No code change. Records what was done to production around the BS deploy.
+
+**Deploy.** `brand-sites` merged with `main` (`831c1b6`: conflicts in
+CHANGELOG, thank-you page, ERP orders list, both sides kept) and pushed;
+Render deploy `dep-dc9kioh5efls73e3v9i0` live 23:19:29 UTC. Battery on the
+merged build: 2,024/2,054, failures were Neon connection drops (the affected
+files then 180/181), SEC.10 (harness env, opposite of SEC.12) and the worker
+tick timeout (TICK.1, separate branch).
+
+**Migration (prod, before the push).** `bs1_brand_site_and_domain_brand`
+(`20261204230640`): `ALTER TABLE "Brand" ADD COLUMN IF NOT EXISTS "site" JSONB;
+ALTER TABLE "TenantDomain" ADD COLUMN IF NOT EXISTS "brandId" TEXT;` Row
+counts unchanged; anon still has no read.
+
+**Post-deploy checks.** Health ok; store home, 4 product pages, categories,
+sitemap 200; delivery prices byte-identical (56 wilayas); empty order → 422;
+thank-you pages kept their Purchase tracker. Held-back Purchase (FO.1/FO.2)
+proved by `fake-orders.test.ts` on the merged build: no flagged or repeat
+order exists in prod to look at. No order was placed.
+
+**Data changes (owner-approved, bebezzouar).**
+- Brand `selliora16miel` hidden (`isVisible=false`) — its home had gone public
+  with a PLACEHOLDER hero frame.
+- Test page `asselelbilad` deleted in ONE transaction that asserted the counts
+  first (the console refuses: the page had orders): the page, its 2 test orders
+  (24 Oct, 6 800 / 6 500 DA, never in the Manager) + 2 status rows, 2 abandoned
+  carts, 13 visits, 6 versions, 5 media rows, 2 variants, 4 features, 4 FAQs,
+  1 setting. Its ERP product «عسل الندوة العسلية الأسود…» archived with an
+  `archived` event (stock lots/movements kept). Photo files stay in R2.
+  Before → after: pages 7→6, orders 31→29, drafts 54→52, visits 920→907.
+  Side effect: category `honey` is now empty.
+- Brand renamed **SELLIORA MIEL**, slug `selliora-miel`, still hidden. ERP
+  brand-name columns rewritten (0 rows had the old name).
+- `Brand.site` saved: BS.3's text (owner's brief) with gift boxes as the
+  offer — cards in order `selliora-orange`, `-sidr`, `-jarjir`, `-chardon`,
+  `-miellat`, `-mix` (no pages yet), all 5 lab rows, FAQ «69 ولاية»
+  (store delivers to 56 today), monogram «M», socials = only
+  `https://selliora-miel.netlify.app` (the jar QR target). Instagram, Facebook,
+  TikTok read from that site, NOT applied yet; WhatsApp intentionally empty.
+
+**Before the brand goes public:** box pages (unpublished until then), hero
+image, lab report photos, delivery prices for the missing wilayas, owner's OK.
+
 ## FO.4 — real reorders count: a repeat within a day is a duplicate, the same phone number never flags
 
 **Branch `fo4-reorders`, NOT DEPLOYED. Zero migrations, no env change.**
@@ -113,7 +158,7 @@ e2e half needs the running server); i18n messages 22/0.
 re-run the install script with `PLATFORM_AI_FALLBACK_MODEL=<model>` — the
 retry half works without it.
 
-## BS.4 — the lab results show the lab's own paper — NOT DEPLOYED (dev only, 3 Dec 2026)
+## BS.4 — the lab results show the lab's own paper — DEPLOYED 4 Dec 2026, live 23:19:29 UTC (`831c1b6`)
 
 **What.** A brand's lab section now carries photographs of the actual reports,
 not only the brand's words about them.
@@ -152,7 +197,7 @@ lists.
   saved, and saw both on the phone-size brand home. Opened and closed the
   full-screen view. Then removed both test images and saved again.
 
-## BS.1–BS.3 — a brand is its own website; one brand selector scopes every console module — NOT DEPLOYED (dev only, 2 Dec 2026)
+## BS.1–BS.3 — a brand is its own website; one brand selector scopes every console module — DEPLOYED 4 Dec 2026, live 23:19:29 UTC (`831c1b6`)
 
 > **The ask:** each brand (first: SELLIORA MIEL, the honey gift boxes)
 > should look like an independent website — its home shows only its own
