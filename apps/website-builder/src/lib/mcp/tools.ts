@@ -1,3 +1,5 @@
+import { createHmac, randomBytes } from "node:crypto";
+
 import { ToolInputError, type McpTool } from "./protocol.ts";
 import {
   analyticsComparison,
@@ -160,6 +162,48 @@ export function maskPhone(phone: string | null | undefined): string | null {
   const digits = phone.replace(/\D/g, "");
   if (digits.length <= 4) return "•".repeat(digits.length);
   return digits.slice(0, 2) + "•".repeat(digits.length - 4) + digits.slice(-2);
+}
+
+/** "2026-10-17 21:14:05" — wall-clock time in the store's zone. Orders are
+ * shown to the model in the merchant's time, never as bare UTC (a model
+ * reading "…T20:14:05Z" tends to drop the Z and call it local). */
+export function localTime(at: Date, timeZone: string): string {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(at)
+      .map((x) => [x.type, x.value]),
+  );
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
+}
+
+/** Per-process secret: the anonymous ids below are stable for as long as this
+ * server runs (one Claude conversation, typically) and meaningless after. A
+ * plain hash would not do — Algerian mobile numbers are few enough to
+ * brute-force a SHA in seconds; an HMAC under a key that never leaves the
+ * process cannot be reversed. */
+const ANON_KEY = randomBytes(32);
+
+/** "P-3f9a1c0e": same phone (or device) in the same store ⇒ same label, so
+ * repeat customers can be grouped without the number. The store id is mixed
+ * in, so one customer cannot be linked across stores. */
+export function anonymousId(
+  kind: "phone" | "device",
+  storeId: string,
+  value: string | null | undefined,
+  key: Buffer = ANON_KEY,
+): string | null {
+  if (!value) return null;
+  const h = createHmac("sha256", key).update(`${kind}\0${storeId}\0${value}`).digest("hex").slice(0, 8);
+  return `${kind === "phone" ? "P" : "D"}-${h}`;
 }
 
 const pct = (num: number, den: number): number | null => (den > 0 ? Math.round((num / den) * 1000) / 10 : null);
@@ -548,7 +592,7 @@ const listOrders: McpTool<LandingosMcpCtx> = {
   name: "list_orders",
   title: "List orders (masked)",
   description:
-    "Individual orders, newest first, with customer identity withheld: date, status, page, wilaya and baladia, quantity, chosen variants, product/shipping/total price, delivery method, traffic source and ad campaign/ad, a masked phone (e.g. 05••••••67), and how many orders that same phone and that same device placed in total. Use it to inspect patterns the reports point at.",
+    "Individual orders, newest first, with customer identity withheld: time (createdAtLocal, in the store's own time zone, named in `timezone`), status, page, wilaya and baladia, quantity, chosen variants, product/shipping/total price, delivery method, traffic source and ad campaign/ad, a masked phone (e.g. 05••••••67), anonymous phoneId/deviceId labels, and how many orders that same phone and that same device placed in total. To group repeat customers use phoneId/deviceId, never the masked phone: two different numbers can share a mask. The labels are only comparable within this connection. Use it to inspect patterns the reports point at.",
   inputSchema: {
     type: "object",
     properties: {
@@ -626,11 +670,13 @@ const listOrders: McpTool<LandingosMcpCtx> = {
       return {
         store: store.slug,
         currency: store.currency,
+        timezone: store.timezone,
         window: windowOf(range),
         count: rows.length,
         orders: rows.map((r: any) => ({
           ref: r.id.slice(-8),
-          createdAt: r.createdAt,
+          createdAtLocal: localTime(r.createdAt, store.timezone),
+          createdAtUtc: r.createdAt,
           status: r.status,
           page: r.landingPage?.title ?? null,
           wilaya: r.wilaya,
@@ -646,6 +692,8 @@ const listOrders: McpTool<LandingosMcpCtx> = {
           campaign: r.utmCampaign ?? null,
           ad: r.utmContent ?? null,
           phoneMasked: maskPhone(r.phone),
+          phoneId: anonymousId("phone", store.id, r.phone),
+          deviceId: anonymousId("device", store.id, r.deviceToken),
           ordersFromThisPhone: r.phone ? (phoneCounts.get(r.phone) ?? 1) : null,
           ordersFromThisDevice: r.deviceToken ? (deviceCounts.get(r.deviceToken) ?? 1) : null,
         })),

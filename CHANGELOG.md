@@ -33,6 +33,13 @@ Analyze button. MCP is how Claude reaches outside data.
   phones/devices) are new queries; order windows reach a year back.
 - **Privacy line:** no customer name, address, raw phone or device marker
   leaves the tools — phones are masked (`05••••••67`) and repeats are counts.
+  `list_orders` adds anonymous `phoneId`/`deviceId` labels (HMAC under a
+  per-process key, store id mixed in): same number ⇒ same label, so Claude
+  groups repeats without guessing from masks that can collide, and a label
+  cannot be reversed or linked across stores or sessions.
+- **Times in the merchant's zone:** `list_orders` gives `createdAtLocal`
+  (store time zone, named) beside `createdAtUtc`. First live test showed
+  Claude printing a bare UTC `20:14` as local; in Algiers it was 21:14.
 - `lib/mcp/context.ts` — every tool query runs in `withTenant` (RLS) plus
   `SET TRANSACTION READ ONLY`, so Postgres itself refuses writes.
 - `scripts/mcp-stdio.ts` — the local server for the Claude desktop app /

@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { handleMcpMessage, toJsonSafe, ToolInputError, type McpTool } from "../src/lib/mcp/protocol.ts";
 import {
   LANDINGOS_TOOLS,
+  anonymousId,
+  localTime,
   longRange,
   maskPhone,
   resolveStore,
@@ -147,15 +149,24 @@ describe("MCP.1 arguments and privacy", () => {
       utmContent: "ad-1",
       landingPage: { title: "Miel" },
     };
+    // Same phone again, and a DIFFERENT phone that masks identically.
+    const again = { ...row, id: "ckorder0000000000bbbbbbbb", deviceToken: null };
+    const lookalike = { ...row, id: "ckorder0000000000cccccccc", phone: "0559999967", deviceToken: "dev-2" };
     let selected: any;
     const db = {
       landingPage: { findFirst: async () => null },
       salesOrder: {
-        findMany: async (args: any) => ((selected = args.select), [row]),
+        findMany: async (args: any) => ((selected = args.select), [row, again, lookalike]),
         groupBy: async (args: any) =>
           args.by[0] === "phone"
-            ? [{ phone: "0551234567", _count: { _all: 3 } }]
-            : [{ deviceToken: "dev-1", _count: { _all: 2 } }],
+            ? [
+                { phone: "0551234567", _count: { _all: 3 } },
+                { phone: "0559999967", _count: { _all: 1 } },
+              ]
+            : [
+                { deviceToken: "dev-1", _count: { _all: 2 } },
+                { deviceToken: "dev-2", _count: { _all: 1 } },
+              ],
       },
     };
     const tool = LANDINGOS_TOOLS.find((t) => t.name === "list_orders")!;
@@ -163,11 +174,34 @@ describe("MCP.1 arguments and privacy", () => {
     assert.equal(selected.customerName, undefined, "name is not even selected");
     assert.equal(selected.address, undefined, "address is not even selected");
     const text = JSON.stringify(out);
-    assert.doesNotMatch(text, /0551234567|dev-1/);
-    assert.equal(out.orders[0].phoneMasked, "05••••••67");
-    assert.equal(out.orders[0].ordersFromThisPhone, 3);
-    assert.equal(out.orders[0].ordersFromThisDevice, 2);
-    assert.equal(out.orders[0].ref, "abcdefgh");
+    assert.doesNotMatch(text, /0551234567|0559999967|dev-1|dev-2/);
+    const [a, b, c] = out.orders;
+    assert.equal(a.phoneMasked, "05••••••67");
+    assert.equal(a.ordersFromThisPhone, 3);
+    assert.equal(a.ordersFromThisDevice, 2);
+    assert.equal(a.ref, "abcdefgh");
+    // Anonymous labels group what the mask cannot.
+    assert.match(a.phoneId, /^P-[0-9a-f]{8}$/);
+    assert.match(a.deviceId, /^D-[0-9a-f]{8}$/);
+    assert.equal(b.phoneId, a.phoneId, "same phone, same label");
+    assert.equal(b.deviceId, null);
+    assert.equal(c.phoneMasked, a.phoneMasked, "the masks collide…");
+    assert.notEqual(c.phoneId, a.phoneId, "…the labels do not");
+    // Times in the merchant's zone (Algiers is UTC+1, no DST), zone named.
+    assert.equal(out.timezone, "Africa/Algiers");
+    assert.equal(a.createdAtLocal, "2026-12-01 11:00:00");
+    assert.equal(a.createdAt, undefined, "no unlabelled UTC field");
+  });
+
+  test("local times follow the store's zone, DST included; ids never link stores", () => {
+    const at = new Date("2026-10-17T20:14:05Z");
+    assert.equal(localTime(at, "Africa/Algiers"), "2026-10-17 21:14:05");
+    assert.equal(localTime(new Date("2026-07-01T22:30:00Z"), "Europe/Paris"), "2026-07-02 00:30:00");
+    assert.equal(localTime(new Date("2026-12-31T23:30:00Z"), "Africa/Algiers"), "2027-01-01 00:30:00");
+    assert.equal(anonymousId("phone", "t_a", "0551234567"), anonymousId("phone", "t_a", "0551234567"));
+    assert.notEqual(anonymousId("phone", "t_a", "0551234567"), anonymousId("phone", "t_b", "0551234567"));
+    assert.notEqual(anonymousId("phone", "t_a", "x"), anonymousId("device", "t_a", "x"));
+    assert.equal(anonymousId("phone", "t_a", null), null);
   });
 });
 

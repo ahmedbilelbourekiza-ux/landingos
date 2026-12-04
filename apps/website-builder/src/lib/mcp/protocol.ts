@@ -51,8 +51,11 @@ const INSTRUCTIONS =
   "account's currency (usually USD) exactly as Meta reported it: never add it to DZD figures " +
   "without asking the user for an exchange rate. 'Meta-reported' purchases are Meta's own " +
   "attribution and will not match the store's recorded orders. Raw page views are kept for " +
-  "30 days, so traffic windows cannot reach further back. Customer phone numbers are masked " +
-  "and names and addresses are withheld by design. All tools are read-only.";
+  "30 days, so traffic windows cannot reach further back. Order times are given in the " +
+  "store's own time zone (createdAtLocal); show those to the user, not UTC. Customer phone " +
+  "numbers are masked and names and addresses are withheld by design; to tell whether two " +
+  "orders came from the same phone or device, compare phoneId/deviceId, never the masked " +
+  "phone. All tools are read-only.";
 
 /** Normalizer for tool output: Prisma Decimals and bigints become plain
  * numbers, Dates ISO strings. A walk, not a JSON.stringify replacer: a
