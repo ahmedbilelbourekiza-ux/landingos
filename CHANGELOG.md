@@ -10,6 +10,45 @@ touched, any **migration**, and any **risk**.
 
 ---
 
+## MCP.1 — LandingOS as an MCP server: Claude can read a store's numbers
+
+**Branch `feat/mcp-server`, NOT DEPLOYED. Zero migrations, no env change for the app.**
+
+**Why.** The operator wants to analyse stores by asking Claude directly
+("why did this page stop converting?") instead of through the one-shot
+Analyze button. MCP is how Claude reaches outside data.
+
+**What.**
+- `lib/mcp/protocol.ts` — the MCP server side, hand-written (initialize,
+  ping, tools/list, tools/call; notifications ignored). Transport-free, so the
+  local stdio script and the coming claude.ai endpoint share one dispatcher.
+  No SDK: it would add an HTTP framework and a dozen packages to a workspace
+  whose `@landingos/*` junctions an install already broke once.
+- `lib/mcp/tools.ts` — seven READ-ONLY tools: `list_stores`, `list_pages`,
+  `traffic_report`, `page_report`, `orders_report`, `list_orders`,
+  `ad_spend_report`. Traffic, page funnel and spend reuse
+  `storefrontAnalytics`, `buildInsightSummary` and `adSpendPanel`: Claude sees
+  the screens' own numbers. Order breakdowns (status, wilaya, delivery
+  method, source, campaign/ad, page, daily series in the store's zone, repeat
+  phones/devices) are new queries; order windows reach a year back.
+- **Privacy line:** no customer name, address, raw phone or device marker
+  leaves the tools — phones are masked (`05••••••67`) and repeats are counts.
+- `lib/mcp/context.ts` — every tool query runs in `withTenant` (RLS) plus
+  `SET TRANSACTION READ ONLY`, so Postgres itself refuses writes.
+- `scripts/mcp-stdio.ts` — the local server for the Claude desktop app /
+  Claude Code. `LANDINGOS_MCP_STORES` (slugs or `*`) is required; stdout is
+  reserved for the protocol (console.log is redirected to stderr first).
+
+**Tests.** `test/mcp-server.test.ts` NEW 11/0, including one against the dev
+database proving a write through the connection fails with "read-only
+transaction". End-to-end smoke over real stdio against dev: all seven tools
+answer, input errors come back readable, internal errors do not leak SQL.
+
+**Next (MCP.2):** the same tools at an HTTPS endpoint with sign-in, for
+claude.ai on web and phone.
+
+---
+
 ## BS.7 — Brand website: the jar-label look — 9 Dec 2026
 
 **Why.** The owner of SELLIORA MIEL said the brand home did not look like his
