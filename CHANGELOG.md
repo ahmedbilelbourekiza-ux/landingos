@@ -10,6 +10,40 @@ touched, any **migration**, and any **risk**.
 
 ---
 
+## FO.3 — Fake orders tell each device's story, score per product, and show their percentage everywhere
+
+**Branch `fo3-fake-story`, NOT DEPLOYED. Zero migrations, no env change.**
+
+**Why.** The first real test on production (4 Dec 2026): orders of three
+different products from one phone were compared with each other and scored,
+so a family ordering different things looked like one person inventing
+customers. And the card listed orders from August and October without
+saying which were compared, what changed, or what each change cost.
+
+**What.**
+- `lib/erp/fake-score.ts` — `loadDevicePriors` takes the landing page:
+  an order is compared ONLY with the same device's earlier orders of the
+  SAME product (60 days). Other products add no points.
+- `lib/erp/fake-story.ts` (new, pure) — `buildStory`: per order, what changed
+  against the previous order (phone, name, wilaya, commune, address,
+  product), the stored points behind each change or why it earned none
+  (different product, first of this product, already used, part of the new
+  place), supporting points (connection, repeat), which earlier orders it
+  was compared with, whether it is outside the 60-day window, its fake %,
+  and its Meta status (reported / held as fake / held as identical repeat).
+- `lib/erp/fake-orders.ts` — cards built from the story, sorted by fake %
+  (highest first), `min`/`max` range; `loadFakePercents` for the badges.
+- Fake orders screen — a timeline per card, the window start, and a
+  min/max % filter. Order list and order page — a "Fake N%" badge on
+  flagged orders (`data-badge="fake-percent"`, `order-fake-percent`).
+- Strings in en/fr/ar.
+
+**Risk.** Orders scored before FO.3 keep the points they were given then
+(the stored score decided their Meta hold); only new orders use the
+per-product rule.
+
+---
+
 ## RF.1 — AI calls retry transient failures and can fall back to a second model
 
 **Branch `fix/ai-retry-fallback`, NOT DEPLOYED. Zero migrations, no env change.**

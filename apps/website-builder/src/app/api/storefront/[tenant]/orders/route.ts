@@ -271,7 +271,7 @@ export async function POST(
          * "same device", and a shared connection on its own is deliberately
          * not evidence (families, carriers). One indexed read. */
         if (deviceToken) {
-          const priors = await loadDevicePriors(db, deviceToken, normalizePhone);
+          const priors = await loadDevicePriors(db, deviceToken, page.id, normalizePhone);
           fake = scoreFakeOrder(
             {
               customerName: input.customerName,

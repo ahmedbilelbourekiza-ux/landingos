@@ -26,6 +26,8 @@ import { stockLabels } from "@/lib/console/erp-strings";
 import { mayTouchOrder, seesWholeBook } from "@/lib/erp/scope";
 import { resolveOrderProduct } from "@/lib/erp/order-product";
 import { CALL_RESULTS, NOTE_TYPES, ORDER_STATUSES } from "@/lib/erp/orders";
+import { loadFakePercents } from "@/lib/erp/fake-orders";
+import { FakePercentBadge } from "@/components/console/erp/fake-percent-badge";
 
 export const dynamic = "force-dynamic";
 
@@ -154,12 +156,24 @@ export default async function ErpOrderDetail({
        anybody can keep. */
     const catalog = await resolveOrderProduct(db, order);
 
-    return { order, calls, shipment, members, audit, catalog };
+    /* FO.3 — the fake percentage, when the fake score flagged this order —
+       or, like its row in the list, an order in its identical-repeat group. */
+    const group = await db.fulfillmentOrder.findUnique({ where: { id }, select: { repeatGroupId: true } });
+    const groupIds = group?.repeatGroupId
+      ? (await db.fulfillmentOrder.findMany({
+          where: { repeatGroupId: group.repeatGroupId },
+          select: { id: true },
+        })).map((m) => m.id)
+      : [];
+    const percents = [...(await loadFakePercents(db, [id, ...groupIds])).values()];
+    const fakePercent = percents.length ? Math.max(...percents) : null;
+
+    return { order, calls, shipment, members, audit, catalog, fakePercent };
   });
 
   if (!data || !mayTouchOrder(session, data.order)) notFound();
 
-  const { order, calls, shipment, members, audit, catalog } = data;
+  const { order, calls, shipment, members, audit, catalog, fakePercent } = data;
   const actorNames = new Map(members.map((m) => [m.userId, m.user.name || m.user.email]));
   const currency = session.tenant!.currency;
   const tone = resolveStatus("confirmation", order.status ?? "");
@@ -321,6 +335,15 @@ export default async function ErpOrderDetail({
               label={t(tone.labelKey)}
               vars={toneVars(tone.tone)}
             />
+            {fakePercent !== null && (
+              <Link href="/console/erp/fake-orders" className="no-underline">
+                <FakePercentBadge
+                  percent={fakePercent}
+                  label={t("erp.fakeOrders.percent", { percent: String(fakePercent) })}
+                  testId="order-fake-percent"
+                />
+              </Link>
+            )}
             {order.classification === "fake" && (
               <>
                 <span

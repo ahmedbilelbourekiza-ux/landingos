@@ -25,6 +25,7 @@ import {
 import { ProductThumb } from "@/components/console/erp/product-thumb";
 import { StockChip } from "@/components/console/erp/stock-chip";
 import { resolveOrderProducts } from "@/lib/erp/order-product";
+import { loadFakePercents } from "@/lib/erp/fake-orders";
 import { scopedWhere, seesWholeBook, mayTouchOrder } from "@/lib/erp/scope";
 import {
   orderFilters, orderSort, orderFilterFields, orderRowFacts,
@@ -96,7 +97,7 @@ export default async function ErpOrdersScreen({
 
   const {
     orders, total, members, carriers, confirmedCount, alertMinutes, flagged, notes,
-    followupOverdue, catalog: catalogByOrder, repeats,
+    followupOverdue, catalog: catalogByOrder, repeats, fakePercents,
   } =
     await withTenant(session.auth!.tenantId, async (db) => {
     const total = await db.fulfillmentOrder.count({ where });
@@ -156,7 +157,7 @@ export default async function ErpOrdersScreen({
         ])
       : [[], [], []];
 
-    return {
+    const result = {
     total,
     orders,
     /* PM.2 / PM.5 — the catalogue row behind each line, resolved for the PAGE.
@@ -219,6 +220,23 @@ export default async function ErpOrdersScreen({
       where: exportWhere(session, params, "zr"),
     }),
     };
+
+    /* FO.3 — the fake percentage of the flagged orders on this page, so it
+       reads off the row without opening Fake orders. A folded repeat row
+       stands for its whole group, so it shows the highest percentage in the
+       group: an identical repeat of a flagged order must not hide the flag.
+       One bounded read over the page's ids and their group members. */
+    const groupMemberIds = [...result.repeats.values()].flat().map((m) => m.id);
+    const percents = await loadFakePercents(db, [...ids, ...groupMemberIds]);
+    const fakePercents = new Map<string, number>();
+    for (const o of orders) {
+      const group = o.repeatGroupId ? result.repeats.get(o.repeatGroupId) ?? [] : [];
+      const found = [o.id, ...group.map((m) => m.id)]
+        .map((id) => percents.get(id))
+        .filter((v): v is number => v !== undefined);
+      if (found.length) fakePercents.set(o.id, Math.max(...found));
+    }
+    return { ...result, fakePercents };
   });
 
   const currency = session.tenant!.currency;
@@ -488,6 +506,16 @@ export default async function ErpOrdersScreen({
                       </span>
                     )}
                     {facts.overdue && badge("overdue", t("erp.row.overdue"), "danger")}
+                    {fakePercents.has(o.id) && (
+                      <span
+                        data-badge="fake-percent"
+                        data-percent={String(fakePercents.get(o.id))}
+                        className="me-1 inline-block rounded-full border px-1.5 py-0.5 text-[10px] font-semibold leading-none tabular-nums"
+                        style={toneVars(fakePercents.get(o.id)! >= 60 ? "danger" : "warning")}
+                      >
+                        {t("erp.fakeOrders.percent", { percent: String(fakePercents.get(o.id)) })}
+                      </span>
+                    )}
                     {flagged.has(o.id) && badge("suspicious", t("erp.row.suspicious"), "danger")}
                     {/* The note itself is the tooltip, exactly as the legacy
                         row does it — the badge says one exists, hovering says

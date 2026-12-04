@@ -22,6 +22,12 @@ import {
   type OrderIdentity,
 } from '../../src/lib/erp/fake-score.ts';
 import { repeatKeyOf, type RepeatIdentity } from '../../src/lib/erp/repeat-orders.ts';
+import {
+  buildStory,
+  percentBound,
+  inPercentRange,
+  type StoryOrderInput,
+} from '../../src/lib/erp/fake-story.ts';
 
 /* =============================================================================
  * test/erp/fake-orders.test.ts — FO.1.
@@ -200,6 +206,120 @@ describe('FO.2 pure — the repeat key', () => {
 });
 
 /* -----------------------------------------------------------------------------
+ * FO.3 pure — the story on a card.
+ * -------------------------------------------------------------------------- */
+
+const DAY_MS = 86_400_000;
+const at0 = new Date('2026-10-01T10:00:00Z');
+const storyOrder = (over: Partial<StoryOrderInput> & { daysAfter?: number }): StoryOrderInput => {
+  const { daysAfter = 0, ...rest } = over;
+  return {
+    salesOrderId: `so-${uid()}`,
+    fulfilmentId: `fo-${uid()}`,
+    reference: null,
+    createdAt: new Date(at0.getTime() + daysAfter * DAY_MS),
+    landingPageId: 'honey',
+    productTitle: 'Honey',
+    customerName: 'Ahmed Benali',
+    phone: '0555 12 34 56',
+    phoneKey: '0555123456',
+    wilaya: 'Oran',
+    baladia: 'Bir El Djir',
+    address: '12 rue des Oliviers',
+    ipHash: 'net-a',
+    totalPrice: '4900',
+    status: null,
+    score: null,
+    signals: [],
+    repeatGroupId: null,
+    ...rest,
+  };
+};
+
+describe('FO.3 pure — the story', () => {
+  test('a different product from the same device is never counted', () => {
+    const story = buildStory([
+      storyOrder({}),
+      storyOrder({
+        daysAfter: 2, landingPageId: 'watch', productTitle: 'Watch',
+        customerName: 'Karim', phone: '0666000000', phoneKey: '0666000000', wilaya: 'Blida', baladia: 'Boufarik',
+      }),
+    ]);
+    const second = story.entries[1];
+    assert.deepEqual(second.changes.map((c) => c.field).sort(), ['commune', 'name', 'phone', 'product', 'wilaya']);
+    assert.ok(second.changes.every((c) => c.points === 0), 'nothing scores across products');
+    assert.equal(second.changes.find((c) => c.field === 'phone')!.note, 'otherProduct');
+    assert.deepEqual(second.comparedWith, []);
+    assert.equal(story.percent, 0, 'a family ordering two products is 0% fake');
+    assert.equal(second.meta, 'sent');
+  });
+
+  test('each change carries the points stored when the order was scored', () => {
+    const story = buildStory([
+      storyOrder({}),
+      storyOrder({
+        daysAfter: 1, customerName: 'Karim Ali', phone: '0666 00 00 00', phoneKey: '0666000000',
+        score: 70, signals: [
+          { code: 'phone', points: 35 }, { code: 'name', points: 25 }, { code: 'connection', points: 10 },
+        ],
+      }),
+    ]);
+    const e = story.entries[1];
+    assert.equal(e.changes.find((c) => c.field === 'phone')!.points, 35);
+    assert.equal(e.changes.find((c) => c.field === 'phone')!.from, '0555 12 34 56', 'shown as typed');
+    assert.equal(e.changes.find((c) => c.field === 'name')!.points, 25);
+    assert.deepEqual(e.extras.map((s) => s.code), ['connection'], 'connection is a supporting extra');
+    assert.deepEqual(e.comparedWith, [1]);
+    assert.equal(e.meta, 'heldFake');
+    assert.equal(e.percent, 40, 'new phone + new name: 10 + 15 + 15');
+  });
+
+  test('switching back to an earlier value says so instead of scoring', () => {
+    const story = buildStory([
+      storyOrder({}),
+      storyOrder({ daysAfter: 1, phone: '0666000000', phoneKey: '0666000000', score: 35, signals: [{ code: 'phone', points: 35 }] }),
+      storyOrder({ daysAfter: 2 }),
+    ]);
+    const back = story.entries[2].changes.find((c) => c.field === 'phone')!;
+    assert.equal(back.points, 0);
+    assert.equal(back.note, 'seenBefore');
+  });
+
+  test('orders older than 60 days before the newest are outside the window and not compared', () => {
+    const story = buildStory([
+      storyOrder({ customerName: 'August name' }),
+      storyOrder({ daysAfter: 70, customerName: 'October name' }),
+    ]);
+    assert.equal(story.entries[0].outsideWindow, true);
+    assert.equal(story.entries[1].outsideWindow, false);
+    assert.deepEqual(story.entries[1].comparedWith, [], 'the August order is not compared');
+    assert.equal(story.entries[1].changes.find((c) => c.field === 'name')!.note, 'firstOfProduct');
+    assert.equal(story.windowStart!.toISOString(), new Date(at0.getTime() + 10 * DAY_MS).toISOString());
+  });
+
+  test('an identical repeat that is not the first of its group is held as a repeat', () => {
+    const first = storyOrder({});
+    const story = buildStory([
+      { ...first, repeatGroupId: first.fulfilmentId },
+      storyOrder({ daysAfter: 1, repeatGroupId: first.fulfilmentId }),
+    ]);
+    assert.equal(story.entries[0].meta, 'sent');
+    assert.equal(story.entries[1].meta, 'heldRepeat');
+    assert.deepEqual(story.entries[1].changes, []);
+  });
+
+  test('the percentage filter reads 0–100 and ignores anything else', () => {
+    assert.equal(percentBound('60'), 60);
+    assert.equal(percentBound(''), null);
+    assert.equal(percentBound('abc'), null);
+    assert.equal(percentBound('150'), null);
+    assert.equal(inPercentRange(85, 80, 90), true);
+    assert.equal(inPercentRange(85, 90, null), false);
+    assert.equal(inPercentRange(85, null, null), true);
+  });
+});
+
+/* -----------------------------------------------------------------------------
  * End to end — the real checkout, a Meta stub, the console screen.
  * -------------------------------------------------------------------------- */
 
@@ -227,16 +347,19 @@ async function configure(settings: Record<string, unknown>) {
 
 async function order(o: {
   device?: string; name: string; phone: string; ip?: string; address?: string;
+  /** FO.3 — another product (landing page). Defaults to the suite's shop. */
+  at?: Storefront;
 }) {
+  const at = o.at ?? shop;
   const res = await fetch(`${BASE}/api/storefront/${slug}/orders`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...(o.ip ? { 'cf-connecting-ip': o.ip } : {}) },
     body: JSON.stringify({
-      landingPageId: shop.page.id,
+      landingPageId: at.page.id,
       customerName: o.name,
       phone: o.phone,
-      wilayaId: shop.wilaya.id,
-      baladiaName: shop.baladiaName,
+      wilayaId: at.wilaya.id,
+      baladiaName: at.baladiaName,
       address: o.address ?? '12 Rue de Test',
       quantity: 1,
       shippingMethod: 'HOME',
@@ -443,6 +566,16 @@ describe('FO.1 end to end — checkout, Meta, the Fake orders screen', () => {
     assert.ok(m, 'the card carries a percentage');
     // New phone + new name + new street: 10 + 15 + 5 + all-three bonus 55.
     assert.equal(Number(m![1]), 85);
+
+    // FO.3 — the timeline shows each change with its points.
+    assert.ok(card.includes('data-change="phone"'), 'the phone change is on the timeline');
+    assert.ok(/data-change="phone" data-points="35"/.test(card), 'with the points it earned');
+
+    // FO.3 — the percentage filter, highest first.
+    const inRange = await html('/console/erp/fake-orders?min=80&max=90', manager.token);
+    assert.ok(inRange.body.includes(`data-device="${d}"`), '85% is inside 80–90');
+    const above = await html('/console/erp/fake-orders?min=90', manager.token);
+    assert.ok(!above.body.includes(`data-device="${d}"`), '85% is below 90');
     await manager.api('POST', '/api/erp/fake-orders/verdict', { deviceToken: d, verdict: 'real' });
   });
 
@@ -524,5 +657,57 @@ describe('FO.2 end to end — identical repeats', () => {
   test('a different product or different details is not grouped', async () => {
     const other = await order({ device: `dev-${uid()}`, ...same, address: '6 rue Autre' });
     assert.equal((await groupOf(other.body.data.id))?.repeatGroupId ?? null, null);
+  });
+});
+
+/* -----------------------------------------------------------------------------
+ * FO.3 — per-product scoring and the badges outside Fake orders.
+ * -------------------------------------------------------------------------- */
+
+describe('FO.3 end to end — per product, and the badge', () => {
+  test('orders of a different product from the same device are never scored', async () => {
+    const other = await storefront(tenantId);
+    const device = `dev-${uid()}`;
+    await order({ device, name: `Mother ${uid()}`, phone: phone() });
+    const r = await order({ device, at: other, name: `Brother ${uid()}`, phone: phone(), address: '1 rue Loin' });
+    assert.equal(r.status, 201);
+    assert.equal((await erpRow(r.body.data.id))?.fakeScore ?? null, null, 'a different product has nothing to compare with');
+    const fake = await html('/console/erp/fake-orders', manager.token);
+    assert.ok(!fake.body.includes(`data-device="${device}"`));
+  });
+
+  test('a flagged order shows its fake percentage in the order list and on its page', async () => {
+    const device = `dev-${uid()}`;
+    await order({ device, name: `Badge ${uid()}`, phone: phone() });
+    const second = { name: `Other ${uid()}`, phone: phone(), address: 'Cité 9' };
+    const flagged = await order({ device, ...second });
+    const fo = await groupOf(flagged.body.data.id);
+    assert.ok(isFlaggedScore(fo?.fakeScore));
+
+    const list = await html('/console/erp/orders', manager.token);
+    const row = list.body.slice(list.body.indexOf(`data-order-id="${fo!.id}"`));
+    assert.ok(list.body.includes(`data-order-id="${fo!.id}"`), 'the flagged order is a row');
+    const m = row.match(/data-badge="fake-percent" data-percent="(\d+)"/);
+    assert.ok(m, 'the row carries the fake percentage');
+    assert.equal(Number(m![1]), 85);
+
+    const detail = await html(`/console/erp/orders/${fo!.id}`, manager.token);
+    assert.equal(detail.status, 200);
+    assert.ok(/data-testid="order-fake-percent" data-percent="85"/.test(detail.body), 'and so does its page');
+
+    // An identical repeat folds the flagged order under it; the folded row
+    // must still show the flag.
+    const repeat = await order({ device, ...second });
+    const rep = await groupOf(repeat.body.data.id);
+    assert.equal(rep?.repeatGroupId, fo!.id, 'the repeat joins the group of the flagged order');
+    const folded = await html('/console/erp/orders', manager.token);
+    const foldedRow = folded.body.slice(folded.body.indexOf(`data-order-id="${rep!.id}"`));
+    assert.ok(folded.body.includes(`data-order-id="${rep!.id}"`), 'the repeat is the row');
+    assert.ok(!folded.body.includes(`data-order-id="${fo!.id}"`), 'the flagged order is folded under it');
+    assert.equal(foldedRow.match(/data-badge="fake-percent" data-percent="(\d+)"/)?.[1], '85');
+    const repPage = await html(`/console/erp/orders/${rep!.id}`, manager.token);
+    assert.ok(/data-testid="order-fake-percent" data-percent="85"/.test(repPage.body), 'its page agrees with its row');
+
+    await manager.api('POST', '/api/erp/fake-orders/verdict', { deviceToken: device, verdict: 'real' });
   });
 });

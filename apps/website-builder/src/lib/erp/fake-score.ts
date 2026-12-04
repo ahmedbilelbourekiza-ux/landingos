@@ -33,6 +33,13 @@ export const FAKE_SCORE_FLAG = 50;
 /** How far back a device's earlier orders are compared. */
 export const FAKE_LOOKBACK_DAYS = 60;
 
+/* FO.3 — the comparison is PER PRODUCT (per landing page). One phone ordering
+ * honey for a mother in Oran and a watch for a brother in Blida is a family
+ * using one phone, not a person inventing customers: orders of a DIFFERENT
+ * product from the same device are never compared, so they add no points.
+ * The Fake orders card still lists them — they are part of the story — but
+ * they score nothing. */
+
 /**
  * What each signal is worth. Chosen so ONE changed detail never flags on its
  * own (a second SIM, a parcel for a spouse) and two changed details do:
@@ -54,7 +61,7 @@ export const FAKE_POINTS = {
   street: 10,
   /** The same connection as an earlier order on this device. Supporting only. */
   connection: 10,
-  /** Three or more orders from this device. Supporting only. */
+  /** Three or more orders of this product from this device. Supporting only. */
   repeat: 10,
 } as const;
 
@@ -241,7 +248,8 @@ export function signalsFrom(value: unknown): FakeSignal[] {
  * -------------------------------------------------------------------------- */
 
 /**
- * This device's earlier orders inside the look-back, oldest first.
+ * This device's earlier orders OF THE SAME PRODUCT inside the look-back,
+ * oldest first (FO.3: other products are never compared).
  *
  * Runs on the caller's tenant-bound client (row-level security decides what
  * "this tenant's orders" means) and rides SEC.12's existing
@@ -251,6 +259,7 @@ export function signalsFrom(value: unknown): FakeSignal[] {
 export async function loadDevicePriors(
   db: TenantDb,
   deviceToken: string,
+  landingPageId: string,
   fold: (phone: string) => string,
   now: Date = new Date(),
 ): Promise<OrderIdentity[]> {
@@ -263,7 +272,7 @@ export async function loadDevicePriors(
     address: string;
     ipHash: string | null;
   }> = await (db as any).salesOrder.findMany({
-    where: { deviceToken, createdAt: { gte: since } },
+    where: { deviceToken, landingPageId, createdAt: { gte: since } },
     orderBy: { createdAt: "asc" },
     take: 50,
     select: { customerName: true, phone: true, wilaya: true, baladia: true, address: true, ipHash: true },
