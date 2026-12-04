@@ -94,8 +94,28 @@ describe('FO.1 pure — the score', () => {
     assert.equal(phoneOnly.flagged, false, 'a second SIM is not sabotage');
 
     const nameOnly = scoreFakeOrder({ ...base, customerName: 'Fatima Benali', ipHash: null }, [base]);
-    assert.equal(nameOnly.score, FAKE_POINTS.name);
+    assert.equal(nameOnly.score, 0, 'FO.4 — same phone, so not scored');
     assert.equal(nameOnly.flagged, false, 'a parcel for a relative is not sabotage');
+  });
+
+  test('FO.4 — the same phone number is never scored, however much else changed', () => {
+    // Honey for a mother in Blida, ordered from the customer's own phone and number.
+    const gift = scoreFakeOrder(
+      { ...base, customerName: 'Fatima Benali', wilaya: 'Blida', baladia: 'Boufarik', address: 'Cité 20' },
+      [base, base],
+    );
+    assert.equal(gift.score, 0);
+    assert.deepEqual(gift.signals, []);
+    assert.equal(gift.flagged, false);
+  });
+
+  test('FO.4 — a mistyped number fixed by ordering again is not flagged', () => {
+    // 0555123456 typed as 0555123446, then reordered with the right number.
+    const typo = { ...base, phone: '0555123446' };
+    const v = scoreFakeOrder({ ...base }, [typo]);
+    assert.deepEqual(codes(v), ['connection', 'phone']);
+    assert.equal(v.score, 45);
+    assert.equal(v.flagged, false);
   });
 
   test('the third order from a changing device crosses the line', () => {
@@ -107,10 +127,12 @@ describe('FO.1 pure — the score', () => {
   });
 
   test('a new street in the same commune counts less than a new commune', () => {
-    const street = scoreFakeOrder({ ...base, address: '7 boulevard Front de Mer', ipHash: null }, [base]);
-    assert.deepEqual(codes(street), ['street']);
-    const place = scoreFakeOrder({ ...base, wilaya: 'Blida', baladia: 'Boufarik', ipHash: null }, [base]);
-    assert.deepEqual(codes(place), ['place']);
+    // With a new phone — a known phone is never scored (FO.4).
+    const fresh = { phone: '0661987654', ipHash: null };
+    const street = scoreFakeOrder({ ...base, ...fresh, address: '7 boulevard Front de Mer' }, [base]);
+    assert.deepEqual(codes(street), ['phone', 'street']);
+    const place = scoreFakeOrder({ ...base, ...fresh, wilaya: 'Blida', baladia: 'Boufarik' }, [base]);
+    assert.deepEqual(codes(place), ['phone', 'place']);
     assert.ok(place.score > street.score);
   });
 
@@ -306,6 +328,18 @@ describe('FO.3 pure — the story', () => {
     assert.equal(story.entries[0].meta, 'sent');
     assert.equal(story.entries[1].meta, 'heldRepeat');
     assert.deepEqual(story.entries[1].changes, []);
+  });
+
+  test('FO.4 — a gift from the same phone says why it scored nothing', () => {
+    const story = buildStory([
+      storyOrder({}),
+      storyOrder({ daysAfter: 5, customerName: 'Fatima Benali', wilaya: 'Blida', baladia: 'Boufarik' }),
+    ]);
+    const e = story.entries[1];
+    assert.equal(e.changes.find((c) => c.field === 'name')!.note, 'samePhone');
+    assert.equal(e.changes.find((c) => c.field === 'wilaya')!.note, 'samePhone');
+    assert.ok(e.changes.every((c) => c.points === 0));
+    assert.equal(e.meta, 'sent');
   });
 
   test('the percentage filter reads 0–100 and ignores anything else', () => {
@@ -652,6 +686,26 @@ describe('FO.2 end to end — identical repeats', () => {
     const rows = await Promise.all(ids.map(groupOf));
     const list = await html(`/console/erp/orders?search=${encodeURIComponent(same.phone)}`, manager.token);
     for (const r of rows) assert.ok(list.body.includes(`data-order-id="${r!.id}"`));
+  });
+
+  test('FO.4 — the same order again days later is a new sale: not grouped, reported to Meta', async (t) => {
+    if (!stub) return t.skip(`tracking stub port ${STUB_PORT} is busy`);
+    const device = `dev-${uid()}`;
+    const buyer = { name: `Honey ${uid()}`, phone: phone(), address: '8 rue du Miel' };
+    const first = await order({ device, ...buyer });
+    // The jar was bought two days ago.
+    await withTenant(tenantId, (db) =>
+      db.fulfillmentOrder.update({
+        where: { salesOrderId: first.body.data.id },
+        data: { createdAt: new Date(Date.now() - 2 * 86_400_000) },
+      }),
+    );
+    const again = await order({ device, ...buyer });
+    assert.equal(again.status, 201);
+    const row = await groupOf(again.body.data.id);
+    assert.equal(row?.repeatGroupId ?? null, null, 'a reorder after a day is its own row');
+    assert.equal(row?.fakeScore ?? null, null, 'and not scored');
+    assert.equal(await sawMetaPurchase(again.body.data.id, 8000), true, 'its Purchase reaches Meta');
   });
 
   test('a different product or different details is not grouped', async () => {

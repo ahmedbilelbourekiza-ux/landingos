@@ -928,6 +928,7 @@
           "scored": "compté",
           "otherProduct": "autre produit — jamais compté",
           "firstOfProduct": "première commande de ce produit — rien à comparer",
+          "samePhone": "même numéro de téléphone — non compté",
           "seenBefore": "déjà utilisé sur une commande précédente de ce produit",
           "samePlace": "fait partie du nouveau lieu",
           "notCounted": "non compté"

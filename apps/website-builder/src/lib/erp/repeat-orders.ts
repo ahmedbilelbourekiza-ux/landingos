@@ -18,14 +18,17 @@ import { foldText } from "./fake-score.ts";
  * same options. Quantity is left out, so ordering 2 after ordering 1 still
  * groups. A different product is a different sale and stays its own row.
  *
- * Grouping only reaches back REPEAT_WINDOW_DAYS: an identical order a season
- * later is a returning customer, not a repeat of the same purchase.
+ * Grouping only reaches back REPEAT_WINDOW_HOURS (FO.4: was 30 days). An
+ * identical order within a day is the same purchase placed twice — a double
+ * tap, a retry, an impatient second click. An identical order days later is a
+ * RETURNING customer (honey finished, reordered), a real sale that must reach
+ * the ad platforms and stay its own row.
  *
  * No `server-only`, and the phone arrives already folded, for the same reason
  * as fake-score.ts: the suite tests the key without a server.
  * ========================================================================== */
 
-export const REPEAT_WINDOW_DAYS = 30;
+export const REPEAT_WINDOW_HOURS = 24;
 
 export interface RepeatIdentity {
   readonly customerName: string;
@@ -67,7 +70,7 @@ export async function groupRepeat(
   key: string,
   now: Date = new Date(),
 ): Promise<{ groupId: string | null }> {
-  const since = new Date(now.getTime() - REPEAT_WINDOW_DAYS * 86_400_000);
+  const since = new Date(now.getTime() - REPEAT_WINDOW_HOURS * 3_600_000);
 
   const prior: { id: string; repeatGroupId: string | null } | null =
     await (db as any).fulfillmentOrder.findFirst({

@@ -36,6 +36,8 @@ export type StoryNote =
   | "otherProduct"
   /** The first order of this product from this device — nothing to compare with. */
   | "firstOfProduct"
+  /** FO.4 — the phone number was already used for this product: not scored. */
+  | "samePhone"
   /** This value was already used on an earlier order of the same product. */
   | "seenBefore"
   /** The wilaya and the commune share one "new place" score, shown once. */
@@ -168,16 +170,19 @@ export function buildStory(orders: readonly StoryOrderInput[]): Story {
       const sameProduct = prev.landingPageId === o.landingPageId;
       const peerRows = peers.map((j) => orders[j]);
       /* The reason a change earned nothing, when it did. */
-      const why = (seen: boolean): StoryNote =>
+      const knownPhone = peerRows.some((p) => p.phoneKey === o.phoneKey);
+      const why = (seen: boolean, field: StoryField): StoryNote =>
         !sameProduct && peers.length === 0
           ? "otherProduct"
           : peers.length === 0
             ? "firstOfProduct"
-            : seen
-              ? "seenBefore"
-              : "notCounted";
+            : knownPhone && field !== "phone"
+              ? "samePhone"
+              : seen
+                ? "seenBefore"
+                : "notCounted";
       const push = (field: StoryField, from: string, to: string, points: number, seen: boolean) =>
-        changes.push({ field, from, to, points, note: points > 0 ? "scored" : why(seen) });
+        changes.push({ field, from, to, points, note: points > 0 ? "scored" : why(seen, field) });
 
       if (o.phoneKey !== prev.phoneKey) {
         push("phone", prev.phone, o.phone, pointsOf("phone"), peerRows.some((p) => p.phoneKey === o.phoneKey));

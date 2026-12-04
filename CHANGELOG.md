@@ -10,6 +10,31 @@ touched, any **migration**, and any **risk**.
 
 ---
 
+## FO.4 — real reorders count: a repeat within a day is a duplicate, the same phone number never flags
+
+**Branch `fo4-reorders`, NOT DEPLOYED. Zero migrations, no env change.**
+
+**Why.** Consumables (honey) are reordered by the same customer. Two rules
+caught real customers: an identical order within 30 days was folded as a
+duplicate and its Purchase held from Meta, and a gift to a relative from the
+customer's own number (new name + new place + same connection = 55) was
+flagged as fake.
+
+**What.**
+- `lib/erp/repeat-orders.ts` — identical orders group only within 24 hours
+  (`REPEAT_WINDOW_HOURS`, was 30 days): a double tap is a duplicate, a
+  reorder days later is a new sale, its own row, reported to Meta.
+- `lib/erp/fake-score.ts` — an order that keeps a phone number this device
+  already used for this product is not scored, whatever else changed. A
+  mistyped number fixed by reordering scores 35 + 10 = 45: not flagged.
+- `lib/erp/fake-story.ts` — the timeline says "same phone number — not
+  counted" for those changes (en/fr/ar).
+
+**Risk.** Someone faking orders who keeps one real number is no longer
+flagged — but every such order rings the same person when confirmed.
+
+---
+
 ## FO.3 — Fake orders tell each device's story, score per product, and show their percentage everywhere
 
 **Branch `fo3-fake-story`, NOT DEPLOYED. Zero migrations, no env change.**

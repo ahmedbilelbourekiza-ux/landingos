@@ -13,6 +13,9 @@ import type { TenantDb } from "@landingos/db";
  * the address each time. A real returning customer keeps them. So:
  *
  *   same device, same details        -> a normal repeat. Score 0.
+ *   same device, same phone number   -> the same reachable person (a gift
+ *                                       to a relative, a new address).
+ *                                       Score 0. (FO.4)
  *   same device, details changed     -> points per detail that changed.
  *   same connection only             -> NOT a signal. Families and mobile
  *                                       carriers share connections; two
@@ -46,9 +49,12 @@ export const FAKE_LOOKBACK_DAYS = 60;
  *
  *   phone + name                 35 + 25       = 60  flagged
  *   phone alone, same connection 35 + 10       = 45  not flagged
+ *                                (a typo in the number, fixed by reordering)
  *   phone alone, third order     35 + 10 + 10  = 55  flagged
- *   name + new commune           25 + 20       = 45  not flagged
  *   everything changed           35+25+20+10   = 90  flagged
+ *
+ * Name, place and street only ever add to a NEW phone: with a phone already
+ * used on this device for this product the order is not scored at all (FO.4).
  */
 export const FAKE_POINTS = {
   /** A phone number this device has not ordered with before. */
@@ -142,6 +148,13 @@ export function scoreFakeOrder(
   const names = new Set(priors.map((p) => foldText(p.customerName)).filter(Boolean));
   const places = new Set(priors.map(placeOf));
   const streets = new Set(priors.map((p) => `${placeOf(p)}|${foldAddress(p.address)}`));
+
+  /* FO.4 — the same phone number is the same reachable person. Someone
+   * inventing customers needs numbers that answer as those customers; a real
+   * customer sending honey to a mother in Blida keeps their own number and
+   * changes the name and the address. So a phone this device already ordered
+   * this product with is never scored, whatever else changed. */
+  if (current.phone && phones.has(current.phone)) return NOT_SCORED;
 
   if (current.phone && !phones.has(current.phone)) add("phone");
   if (foldText(current.customerName) && !names.has(foldText(current.customerName))) add("name");
