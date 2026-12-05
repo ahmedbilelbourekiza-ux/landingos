@@ -127,6 +127,31 @@ export const BrandSectionSchema = z.discriminatedUnion("type", [
 ]);
 export type BrandSection = z.infer<typeof BrandSectionSchema>;
 
+/**
+ * BS.6 — a background the merchant chooses instead of the theme's fixed
+ * radial glow: one colour, a gradient of 2–5 colours (optionally flowing),
+ * a photo, or a muted looping video. `shade` darkens a photo/video so the
+ * gold text stays readable. `scope` says where it sits: behind the top of
+ * the home page only, or fixed behind the whole home page (the dark bands
+ * turn see-through; the light «paper» sections stay as they are).
+ */
+export const BrandBackgroundSchema = z.object({
+  kind: z.enum(["default", "color", "gradient", "image", "video"]).default("default"),
+  scope: z.enum(["hero", "page"]).default("hero"),
+  color: hex.optional(),
+  colors: z.array(hex).min(2).max(5).optional(),
+  angle: z.number().int().min(0).max(360).default(160),
+  /** The gradient drifts slowly (off for visitors who ask for less motion). */
+  flow: z.boolean().default(false),
+  image: imageUrl.optional(),
+  video: imageUrl.optional(),
+  /** Shown while the video loads, and instead of it when it cannot play. */
+  poster: imageUrl.optional(),
+  /** 0–85 % black veil over a photo or video. */
+  shade: z.number().int().min(0).max(85).default(35),
+});
+export type BrandBackground = z.infer<typeof BrandBackgroundSchema>;
+
 /** Per product card: the honey's own label colour and a second-language line. */
 const CardStyle = z.object({
   slug: text(160),
@@ -144,6 +169,14 @@ export const BrandSiteSchema = z.object({
   heroText: text(600).optional(),
   heroImage: url.optional(),
   heroCta: text(60).optional(),
+  /**
+   * BS.6 — how the top of the home page is laid out. `card`: the gold-framed
+   * medallion card with the main photo under it. `banner`: the main photo
+   * IS the top — full width, as designed (a banner that already carries the
+   * logo and the words), with the button under it.
+   */
+  heroLayout: z.enum(["card", "banner"]).default("card"),
+  background: BrandBackgroundSchema.optional(),
   sections: z.array(BrandSectionSchema).max(20).default([]),
   cards: z.array(CardStyle).max(40).default([]),
   closingLine: text(200).optional(),
@@ -178,7 +211,16 @@ export function parseBrandSite(raw: unknown): BrandSite | null {
         return p.success ? [p.data] : [];
       })
     : [];
-  const rest = BrandSiteSchema.safeParse({ ...r, sections: [], cards: [] });
+  // BS.6 — a broken background or layout drops ITSELF, never the whole site.
+  const bg = BrandBackgroundSchema.safeParse(r.background);
+  const layout = z.enum(["card", "banner"]).safeParse(r.heroLayout);
+  const rest = BrandSiteSchema.safeParse({
+    ...r,
+    sections: [],
+    cards: [],
+    background: bg.success ? bg.data : undefined,
+    heroLayout: layout.success ? layout.data : undefined,
+  });
   if (!rest.success) {
     const theme = BrandThemeSchema.safeParse(r.theme ?? {});
     return BrandSiteSchema.parse({ theme: theme.success ? theme.data : {}, sections });

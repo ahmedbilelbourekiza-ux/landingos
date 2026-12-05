@@ -45,6 +45,9 @@ const CONTENT_TYPES: Record<string, string> = {
   ".avif": "image/avif",
   ".gif": "image/gif",
   ".svg": "image/svg+xml",
+  // BS.6 — a brand's background video.
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
 };
 
 export function contentTypeFor(filename: string): string {

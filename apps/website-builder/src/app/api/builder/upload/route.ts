@@ -1,4 +1,4 @@
-import { storeImage } from "@/lib/image-upload";
+import { storeImage, storeVideo } from "@/lib/image-upload";
 import { tenantRoute, apiOk, apiError } from "@/lib/api/route";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +24,12 @@ export const POST = tenantRoute("website-builder:pages:write", async ({ req, ses
     return apiError(400, "NO_FILE", "Attach a file to the 'file' field.");
   }
 
-  const result = await storeImage(formData.get("file"), session.auth!.tenantId);
+  // BS.6 — a brand's background may be a video; everything else is an image.
+  const file = formData.get("file");
+  const isVideo = file instanceof File && file.type.startsWith("video/");
+  const result = isVideo
+    ? await storeVideo(file, session.auth!.tenantId)
+    : await storeImage(file, session.auth!.tenantId);
   if (!result.ok) return apiError(400, result.refusal.code, result.refusal.message);
 
   return apiOk({ url: result.url, key: result.key });

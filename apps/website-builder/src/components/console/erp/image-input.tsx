@@ -54,6 +54,8 @@ export function ImageInput({
   compact = false,
   buttonOnly = false,
   endpoint = "/api/erp/uploads",
+  accept = "image/jpeg,image/png,image/webp,image/avif",
+  video = false,
 }: {
   readonly value: string;
   readonly onChange: (next: string) => void;
@@ -76,6 +78,10 @@ export function ImageInput({
    * website builder passes `/api/builder/upload`.
    */
   readonly endpoint?: string;
+  /** BS.6 — what the file picker offers (a brand background may be a video). */
+  readonly accept?: string;
+  /** BS.6 — the value is a video: previewed as a muted clip, not a thumbnail. */
+  readonly video?: boolean;
 }) {
   const id = useId();
   const file = useRef<HTMLInputElement | null>(null);
@@ -127,7 +133,7 @@ export function ImageInput({
       <input
         ref={file}
         type="file"
-        accept="image/jpeg,image/png,image/webp,image/avif"
+        accept={accept}
         className="sr-only"
         disabled={busy}
         data-testid={testId ? `${testId}-file` : undefined}
@@ -163,7 +169,11 @@ export function ImageInput({
       )}
 
       <div className={compact ? "flex items-start gap-2" : "mt-1.5 flex items-start gap-3"}>
-        <ProductThumb src={value || null} alt={alt} size={size} />
+        {video && value ? (
+          <video src={value} muted loop autoPlay playsInline className="h-20 w-32 shrink-0 rounded border border-border object-cover" />
+        ) : (
+          <ProductThumb src={value || null} alt={alt} size={size} />
+        )}
 
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">

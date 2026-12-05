@@ -101,22 +101,26 @@ export async function putObject(
 export interface R2Object {
   body: Buffer;
   contentType: string | null;
+  /** BS.6 — set when a byte range was asked for: "bytes 0-1023/52341". */
+  contentRange?: string | null;
 }
 
 // Returns null when the object does not exist, so callers can fall through to
 // a local-disk lookup (covers images uploaded before R2 was switched on).
-export async function getObject(key: string): Promise<R2Object | null> {
+export async function getObject(key: string, range?: string): Promise<R2Object | null> {
   const config = getR2Config();
   if (!config) return null;
 
   try {
+    // BS.6 — a video is read in pieces (iPhones will not play one otherwise),
+    // and R2 cuts the piece so a 30 MB file is never loaded to serve 64 KB.
     const res = await getClient(config).send(
-      new GetObjectCommand({ Bucket: config.bucket, Key: key }),
+      new GetObjectCommand({ Bucket: config.bucket, Key: key, ...(range ? { Range: range } : {}) }),
     );
     if (!res.Body) return null;
 
     const bytes = await res.Body.transformToByteArray();
-    return { body: Buffer.from(bytes), contentType: res.ContentType ?? null };
+    return { body: Buffer.from(bytes), contentType: res.ContentType ?? null, contentRange: res.ContentRange ?? null };
   } catch (error) {
     const name = (error as { name?: string })?.name;
     if (name === "NoSuchKey" || name === "NotFound") return null;

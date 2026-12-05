@@ -57,6 +57,10 @@ const FORMAT_MAP: Record<string, "jpeg" | "png" | "webp" | "avif"> = {
   "image/avif": "avif",
 };
 
+/** BS.6 — a brand background video: stored as sent, no re-encoding here. */
+export const MAX_VIDEO_BYTES = 30 * 1024 * 1024;
+const VIDEO_EXT: Record<string, "mp4" | "webm"> = { "video/mp4": "mp4", "video/webm": "webm" };
+
 export type UploadRefusal =
   | { readonly code: "NO_FILE"; readonly message: string }
   | { readonly code: "INVALID_FILE_TYPE"; readonly message: string }
@@ -120,5 +124,43 @@ export async function storeImage(file: unknown, tenantId: string): Promise<Uploa
     await fs.writeFile(path.join(dir, filename), processed);
   }
 
+  return { ok: true, url: `/uploads/${key}`, key };
+}
+
+/**
+ * BS.6 — store one background video against a tenant, under the same
+ * `tenants/<id>/` prefix as images. MP4 or WebM, up to 30 MB, kept byte for
+ * byte (the server has no video encoder; a short muted loop is the use).
+ */
+export async function storeVideo(file: unknown, tenantId: string): Promise<UploadResult> {
+  if (!file || !(file instanceof File)) {
+    return { ok: false, refusal: { code: "NO_FILE", message: "Attach a file to the 'file' field." } };
+  }
+  const ext = VIDEO_EXT[file.type];
+  if (!ext) {
+    return {
+      ok: false,
+      refusal: { code: "INVALID_FILE_TYPE", message: `Unsupported file type: ${file.type}. Allowed: MP4, WebM.` },
+    };
+  }
+  if (file.size > MAX_VIDEO_BYTES) {
+    return {
+      ok: false,
+      refusal: {
+        code: "FILE_TOO_LARGE",
+        message: `File is ${(file.size / 1024 / 1024).toFixed(1)} MB. Maximum allowed: 30 MB.`,
+      },
+    };
+  }
+  const filename = `${randomUUID()}.${ext}`;
+  const key = `tenants/${tenantId}/${filename}`;
+  const bytes = Buffer.from(await file.arrayBuffer());
+  if (isR2Configured()) {
+    await putObject(key, bytes, contentTypeFor(filename));
+  } else {
+    const dir = path.join(getUploadsDir(), "tenants", tenantId);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, filename), bytes);
+  }
   return { ok: true, url: `/uploads/${key}`, key };
 }

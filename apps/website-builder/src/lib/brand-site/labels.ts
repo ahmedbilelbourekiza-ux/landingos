@@ -15,6 +15,11 @@ export const BRAND_SITE_LABEL_KEYS = [
   "domainUnverified", "domainOther", "draft",
   "labImages", "labImagesHint", "labDocuments", "labDocumentsHint", "labDocCaption",
   "upload", "uploading", "uploadFailed",
+  // BS.6 — uploads everywhere, the top's layout, and the background.
+  "urlHint", "uploadVideo", "heroLayout", "heroLayoutCard", "heroLayoutBanner",
+  "background", "backgroundHint", "bgKind", "bgDefault", "bgColor", "bgGradient", "bgImage", "bgVideo",
+  "bgScope", "bgScopeHero", "bgScopePage", "bgColors", "bgAddColor", "bgAngle", "bgFlow", "bgPoster",
+  "bgShade", "bgVideoHint",
 ] as const;
 export type BrandSiteLabels = Record<(typeof BRAND_SITE_LABEL_KEYS)[number], string>;
 

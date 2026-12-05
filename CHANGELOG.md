@@ -10,6 +10,64 @@ touched, any **migration**, and any **risk**.
 
 ---
 
+## BS.6 — Brand website: the price reads right, uploads instead of links, and a background of your choice — 5 Dec 2026
+
+**Why.** The owner's live brand home showed the arugula box at «900 9 دج»
+instead of «9 900 دج». The logo and main photo could only be pasted as
+links, with no upload. The top of the site had one fixed dark-red glow, and
+the owner wants colours, gradients, a photo or a video behind it.
+
+**What changed.**
+- **The price.** In an Arabic line, «9 900» is two numbers split by a
+  space, and the browser laid them out right to left. The number is now
+  isolated left-to-right (U+2066…U+2069). Measured in the browser: «9» sits
+  left of «900», with «دج» after.
+- **Box cards are centred.** One or two cards used to sit against the right
+  edge of a three-column grid.
+- **Upload from the computer.** The logo, the main photo and the background
+  photo, video and poster all use the upload control (the one the lab photos
+  already used). A link can still be pasted.
+- **The top's layout** (`heroLayout`). `card` is the gold medallion card with
+  the photo under it, as before. `banner` shows the main photo full width as
+  the whole top (a designed banner already carries the logo and the words),
+  with the heading and button under it.
+- **Background** (`site.background`). Options: default glow, one colour, a
+  gradient of 2–5 colours with direction and an optional slow movement, a
+  photo, or a muted looping video with a still poster. Photo and video have
+  a darkening slider. It can sit behind the top only, or fixed behind the
+  whole home page; the dark bands then turn see-through and the light
+  «paper» sections stay readable. No JavaScript: CSS animation and a
+  `<video autoplay muted loop playsinline>`. Visitors who ask for less
+  motion get a still gradient and the poster.
+- **Video upload.** `POST /api/builder/upload` takes MP4/WebM up to 30 MB,
+  stored as sent (`storeVideo`).
+- **Byte ranges.** `/uploads/*` now answers `Range` with 206 and
+  `Content-Range` (R2 cuts the slice; disk slices the file). iPhones will not
+  play a video from a server that ignores ranges. Every upload response now
+  says `Accept-Ranges: bytes`.
+- **Safe reading.** A broken background or layout drops only itself, never
+  the rest of the site.
+
+**Files.** `lib/brand-site/schema.ts`, `lib/brand-site/labels.ts`,
+`components/brand-site/brand-home.tsx`,
+`components/console/builder/brand-site-editor.tsx`,
+`components/console/erp/image-input.tsx` (`accept`, `video`),
+`lib/image-upload.ts`, `lib/uploads.ts`, `lib/r2.ts` (ranged read),
+`app/api/builder/upload/route.ts`, `app/api/uploads/[...path]/route.ts`,
+`packages/i18n` (ar/en/fr `builder.brandSite.*`),
+`test/builder-brands.test.ts` (+2).
+
+**Verified.** tsc at the 275 baseline. builder-sections, hardening,
+storefront, erp/catalog and builder-ai 358/358. builder-brands + brand-site 26/26,
+including video upload, a 206 slice byte-for-byte, the refusal of
+`video/quicktime` and `javascript:`, and the brand home rendering the
+video, the banner and the isolated price. Previewed on a throwaway dev store
+(since deleted) with the owner's banner as the main photo and a flowing
+black, red, gold and green gradient behind the page, on desktop and phone.
+
+**Migration.** None (JSON fields). **Risk.** Low. Brands that set nothing
+render exactly as before, apart from the centred cards and the price fix.
+
 ## BS.5 — Brand pages: Publish keeps what you changed, new pages join the chosen brand — 5 Dec 2026
 
 **Why.** The owner created «عسل الجرجير» (`/cresson-miel`) with SELLIORA MIEL

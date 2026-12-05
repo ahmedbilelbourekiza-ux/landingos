@@ -260,6 +260,74 @@ describe('brands (end to end)', { skip }, () => {
     assert.ok(!html.includes('>Brand Tenant<'), 'the store/tenant name must be replaced');
   });
 
+  test('BS.6 — a background video uploads, streams in byte ranges, and plays behind the brand home', async () => {
+    const send = async (bytes: Uint8Array, type: string, name: string) => {
+      const form = new FormData();
+      form.append('file', new Blob([bytes], { type }), name);
+      const res = await fetch(BASE + '/api/builder/upload', {
+        method: 'POST',
+        headers: { cookie: `${SESSION_COOKIE}=${tokens.owner}` },
+        body: form,
+      });
+      return { status: res.status, body: await res.json() as any };
+    };
+    // Not a real film — the route stores videos byte for byte, so any bytes do.
+    const bytes = new Uint8Array(4096).map((_, i) => i % 251);
+    const up = await send(bytes, 'video/mp4', 'loop.mp4');
+    assert.equal(up.status, 200, JSON.stringify(up.body));
+    const videoUrl: string = up.body.data.url;
+    assert.match(videoUrl, /^\/uploads\/tenants\/[^/]+\/[\w-]+\.mp4$/);
+
+    const refused = await send(bytes, 'video/quicktime', 'loop.mov');
+    assert.equal(refused.status, 400);
+    assert.equal(refused.body.error.code, 'INVALID_FILE_TYPE');
+
+    // iPhones only play a <video> from a server that honours Range.
+    const part = await fetch(BASE + videoUrl, { headers: { range: 'bytes=100-199' } });
+    assert.equal(part.status, 206);
+    assert.equal(part.headers.get('content-range'), 'bytes 100-199/4096');
+    assert.equal(part.headers.get('content-type'), 'video/mp4');
+    assert.deepEqual(new Uint8Array(await part.arrayBuffer()), bytes.slice(100, 200));
+    const whole = await fetch(BASE + videoUrl);
+    assert.equal(whole.status, 200);
+    assert.equal(whole.headers.get('accept-ranges'), 'bytes');
+    assert.equal((await whole.arrayBuffer()).byteLength, 4096);
+
+    const saved = await api('PATCH', `/api/builder/brands/${brandId}`, tokens.owner, {
+      site: {
+        heroLayout: 'banner',
+        heroImage: `/uploads/tenants/${tenantId}/banner.webp`,
+        heroTitle: '3 كيلو عسل',
+        background: { kind: 'video', scope: 'page', video: videoUrl, shade: 40 },
+      },
+    });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    const bad = await api('PATCH', `/api/builder/brands/${brandId}`, tokens.owner, {
+      site: { background: { kind: 'video', video: 'javascript:alert(1)' } },
+    });
+    assert.equal(bad.status, 422, 'a background that is not an upload or https:// is refused');
+
+    await withTenant(tenantId, (tx) =>
+      (tx as any).brand.update({ where: { id: brandId }, data: { isVisible: true } }),
+    );
+    const home = await fetch(`${BASE}/${tenantSlug}/brand/nour-beauty`).then((r) => r.text());
+    assert.match(home, /<video[^>]*class="brand-video[^"]*"[^>]*>/);
+    assert.ok(home.includes(`src="${videoUrl}"`), 'the uploaded video plays');
+    assert.match(home, /<video[^>]*muted/);
+    assert.match(home, /<video[^>]*playsInline|<video[^>]*playsinline/);
+    assert.ok(home.includes('banner.webp'), 'the banner is the top of the page');
+    // The price reads «4 900 دج», number isolated left-to-right (was «900 4 دج»).
+    assert.ok(home.includes('⁦4 900⁩ دج'), 'the price is direction-isolated');
+  });
+
+  test('BS.6 — a broken background drops itself, never the rest of the site', async () => {
+    const { parseBrandSite } = await import('../src/lib/brand-site/schema.ts');
+    const site = parseBrandSite({ heroTitle: 'باقي', heroLayout: 'banner', background: { kind: 'sparkles' } })!;
+    assert.equal(site.heroTitle, 'باقي');
+    assert.equal(site.heroLayout, 'banner');
+    assert.equal(site.background, undefined);
+  });
+
   test('a page WITHOUT a brand keeps the store identity exactly as before', async () => {
     await withTenant(tenantId, (tx) =>
       (tx as any).landingPage.create({

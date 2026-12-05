@@ -4,6 +4,7 @@ import { formatMoney, type Locale } from "@landingos/i18n";
 
 import {
   parseBrandSite,
+  type BrandBackground,
   type BrandSection,
   type BrandSite,
 } from "@/lib/brand-site/schema";
@@ -44,7 +45,11 @@ export interface BrandHomeProduct {
 function brandPrice(price: unknown, currency: string, locale: Locale): string {
   if (currency !== "DZD") return formatMoney(String(price), locale, currency);
   const n = Math.round(Number(price));
-  return `${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 }).format(n).replace(/[  ]/g, " ")} دج`;
+  // BS.6 — the number is ISOLATED left-to-right (U+2066 … U+2069). Inside an
+  // Arabic line, «9 900» is two numbers split by a space, and the browser laid
+  // them out right to left: the live card read «900 9 دج».
+  const grouped = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 }).format(n).replace(/[\u202f\u00a0]/g, " ");
+  return `\u2066${grouped}\u2069 دج`;
 }
 
 /* ---------------------------------------------------------------- ornaments */
@@ -201,12 +206,14 @@ function ProductsBlock({
         {products.length === 0 ? (
           <p className="text-center text-lg opacity-75">قريباً</p>
         ) : (
-          <ul className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3" data-testid="brand-products">
+          // BS.6 — centred: one or two boxes sat against the right edge of a
+          // three-column grid, leaving the rest of the row empty.
+          <ul className="flex flex-wrap justify-center gap-6" data-testid="brand-products">
             {products.map((p) => {
               const card = style.get(p.slug);
               const color = card?.color ?? t.deep;
               return (
-                <li key={p.id} className="brand-fade">
+                <li key={p.id} className="brand-fade w-full sm:w-[calc(50%-0.75rem)] lg:w-[calc(33.333%-1rem)]">
                   <Link
                     href={p.href}
                     data-product-slug={p.slug}
@@ -261,12 +268,12 @@ function ProductsBlock({
   );
 }
 
-function TextBlock({ section, site }: { section: Extract<BrandSection, { type: "text" }>; site: BrandSite }) {
+function TextBlock({ section, site, band }: { section: Extract<BrandSection, { type: "text" }>; site: BrandSite; band?: string }) {
   const t = site.theme;
   const dark = section.tone === "dark";
   const ink = dark ? t.goldLight : t.ink;
   return (
-    <section className="px-4 py-14" style={{ background: dark ? t.base : t.cream, color: ink }}>
+    <section className="px-4 py-14" style={{ background: dark ? (band ?? t.base) : t.cream, color: ink }}>
       <div className="mx-auto max-w-3xl text-center">
         <SectionTitle title={section.title} gold={t.gold} ink={ink} />
         <p className="whitespace-pre-line text-lg leading-loose" style={{ color: dark ? "#F3E6C8" : t.ink }}>
@@ -277,10 +284,10 @@ function TextBlock({ section, site }: { section: Extract<BrandSection, { type: "
   );
 }
 
-function StepsBlock({ section, site }: { section: Extract<BrandSection, { type: "steps" }>; site: BrandSite }) {
+function StepsBlock({ section, site, band }: { section: Extract<BrandSection, { type: "steps" }>; site: BrandSite; band?: string }) {
   const t = site.theme;
   return (
-    <section className="px-4 py-14" style={{ background: t.base }}>
+    <section className="px-4 py-14" style={{ background: band ?? t.base }}>
       <div className="mx-auto max-w-5xl">
         <SectionTitle title={section.title} gold={t.gold} ink={t.goldLight} />
         <ol className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
@@ -460,10 +467,10 @@ function LabBlock({ section, site, index }: { section: Extract<BrandSection, { t
   );
 }
 
-function FaqBlock({ section, site }: { section: Extract<BrandSection, { type: "faq" }>; site: BrandSite }) {
+function FaqBlock({ section, site, band }: { section: Extract<BrandSection, { type: "faq" }>; site: BrandSite; band?: string }) {
   const t = site.theme;
   return (
-    <section id="faq" className="px-4 py-14" style={{ background: t.base }}>
+    <section id="faq" className="px-4 py-14" style={{ background: band ?? t.base }}>
       <div className="mx-auto max-w-3xl">
         <SectionTitle title={section.title} gold={t.gold} ink={t.goldLight} />
         <div className="space-y-3">
@@ -561,10 +568,10 @@ function SocialLinks({ site }: { site: BrandSite }) {
   );
 }
 
-export function BrandFooter({ brand, site }: { brand: StorefrontBrand; site: BrandSite }) {
+export function BrandFooter({ brand, site, band }: { brand: StorefrontBrand; site: BrandSite; band?: string }) {
   const t = site.theme;
   return (
-    <footer className="px-4 pb-10 pt-12 text-center" style={{ background: t.base, borderTop: `1px solid ${t.gold}66` }}>
+    <footer className="px-4 pb-10 pt-12 text-center" style={{ background: band ?? t.base, borderTop: `1px solid ${t.gold}66` }}>
       <div className="mx-auto flex max-w-3xl flex-col items-center gap-5">
         <Medallion brand={brand} site={site} size={72} />
         <p className="text-lg tracking-[0.3em]" style={{ color: t.goldLight, fontFamily: "'Times New Roman', Georgia, serif" }} dir="ltr">
@@ -598,7 +605,64 @@ const FADE_CSS = `
 @media (prefers-reduced-motion: reduce) { .brand-fade { animation: none; } }
 .brand-lightbox { position: fixed; inset: 0; z-index: 60; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 16px; background: rgba(20,17,16,.985); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); overflow-y: auto; }
 .brand-lightbox:target { display: flex; }
+@keyframes brand-flow { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
+.brand-flow { background-size: 300% 300% !important; animation: brand-flow 18s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .brand-flow { animation: none; } .brand-video { display: none; } }
 `;
+
+/* ---------------------------------------------------------- BS.6 backdrop */
+
+/** True when the merchant chose a background other than the theme's glow. */
+function hasCustomBackground(bg: BrandBackground | undefined): bg is BrandBackground {
+  if (!bg || bg.kind === "default") return false;
+  if (bg.kind === "color") return Boolean(bg.color);
+  if (bg.kind === "gradient") return Boolean(bg.colors && bg.colors.length >= 2);
+  if (bg.kind === "image") return Boolean(bg.image);
+  return Boolean(bg.video);
+}
+
+/**
+ * The chosen background as one layer: `absolute` behind the top of the page,
+ * or `fixed` behind the whole page. JavaScript-free like the rest of the
+ * page: a muted, looping, inline <video> autoplays on phones, and visitors
+ * who ask for less motion get the still poster and a still gradient.
+ */
+function Backdrop({ bg, fixed }: { bg: BrandBackground; fixed: boolean }) {
+  // -z-10 inside an isolated parent: above its background, below its content.
+  const place = `${fixed ? "fixed" : "absolute"} inset-0 -z-10 pointer-events-none`;
+  if (bg.kind === "color") return <div aria-hidden="true" className={place} style={{ background: bg.color }} />;
+  if (bg.kind === "gradient") {
+    return (
+      <div
+        aria-hidden="true"
+        className={`${place} ${bg.flow ? "brand-flow" : ""}`}
+        style={{ background: `linear-gradient(${bg.angle}deg, ${(bg.colors ?? []).join(", ")})` }}
+      />
+    );
+  }
+  const veil = bg.shade > 0 ? <div className="absolute inset-0" style={{ background: `rgba(0,0,0,${bg.shade / 100})` }} /> : null;
+  if (bg.kind === "image") {
+    return (
+      <div aria-hidden="true" className={`${place} overflow-hidden`}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={bg.image} alt="" className="h-full w-full object-cover" fetchPriority="high" />
+        {veil}
+      </div>
+    );
+  }
+  return (
+    <div
+      aria-hidden="true"
+      className={`${place} overflow-hidden`}
+      style={bg.poster ? { background: `center / cover no-repeat url("${bg.poster}")` } : undefined}
+    >
+      <video className="brand-video h-full w-full object-cover" autoPlay muted loop playsInline preload="auto" poster={bg.poster}>
+        <source src={bg.video} type={bg.video?.endsWith(".webm") ? "video/webm" : "video/mp4"} />
+      </video>
+      {veil}
+    </div>
+  );
+}
 
 export function BrandHome({
   brand,
@@ -618,6 +682,13 @@ export function BrandHome({
   const sections: BrandSection[] = site.sections.some((s) => s.type === "products")
     ? site.sections
     : [{ type: "products", title: undefined, intro: undefined }, ...site.sections];
+  // BS.6 — the merchant's background, and where it sits.
+  const bg = hasCustomBackground(site.background) ? site.background : null;
+  const pageBg = bg?.scope === "page";
+  // Behind the whole page, the dark bands go see-through so it shows; the
+  // light «paper» sections keep their colour so text stays readable.
+  const band = pageBg ? "transparent" : undefined;
+  const banner = site.heroLayout === "banner" && Boolean(site.heroImage);
 
   return (
     <div
@@ -625,12 +696,13 @@ export function BrandHome({
       dir="rtl"
       lang="ar"
       data-brand={brand.slug}
-      style={{ fontFamily: t.font === "cairo" ? BRAND_CAIRO_STACK : undefined, background: t.base, colorScheme: "light" }}
+      style={{ fontFamily: t.font === "cairo" ? BRAND_CAIRO_STACK : undefined, background: t.base, colorScheme: "light", position: "relative", isolation: "isolate" }}
     >
       <style dangerouslySetInnerHTML={{ __html: FADE_CSS }} />
+      {pageBg && bg ? <Backdrop bg={bg} fixed /> : null}
       <BrandSlogan site={site} />
 
-      <header className="sticky top-0 z-20 px-4 py-3" style={{ background: `${t.base}F2`, borderBottom: `1px solid ${t.gold}55`, backdropFilter: "blur(6px)" }}>
+      <header className="sticky top-0 z-20 px-4 py-3" style={{ background: `${t.base}${pageBg ? "B8" : "F2"}`, borderBottom: `1px solid ${t.gold}55`, backdropFilter: "blur(6px)" }}>
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
           <Link href={homeHref} className="flex items-center gap-3">
             <Medallion brand={brand} site={site} size={40} />
@@ -647,9 +719,46 @@ export function BrandHome({
       <main>
         {/* HERO — the gift box, in light. */}
         <section
-          className="relative overflow-hidden px-4 pb-14 pt-12 text-center"
-          style={{ background: `radial-gradient(ellipse at 50% 0%, ${t.deep} 0%, ${t.base} 70%)` }}
+          className={`relative isolate overflow-hidden text-center ${banner ? "px-3 pb-12 pt-6 sm:px-4" : "px-4 pb-14 pt-12"}`}
+          style={{
+            background: pageBg
+              ? "transparent"
+              : bg
+                ? t.base
+                : `radial-gradient(ellipse at 50% 0%, ${t.deep} 0%, ${t.base} 70%)`,
+          }}
         >
+          {bg && !pageBg ? <Backdrop bg={bg} fixed={false} /> : null}
+          {banner ? (
+            /* BS.6 — the main photo IS the top: a designed banner already
+               carries the logo and the words, so the medallion card would
+               only repeat it. */
+            <div className="brand-fade mx-auto flex max-w-6xl flex-col items-center gap-6">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={site.heroImage}
+                alt={site.heroTitle || brand.name}
+                className="w-full rounded-2xl"
+                style={{ boxShadow: `0 0 0 1px ${t.gold}, 0 24px 60px -24px rgba(0,0,0,0.75)` }}
+                fetchPriority="high"
+              />
+              {site.heroTitle ? (
+                <h1 className="text-3xl font-extrabold leading-snug sm:text-4xl" style={{ color: "#FFF4DA" }}>
+                  {site.heroTitle}
+                </h1>
+              ) : (
+                <h1 className="sr-only">{brand.name}</h1>
+              )}
+              <a
+                href="#products"
+                className="rounded-full px-8 py-3.5 text-lg font-extrabold"
+                style={{ background: `linear-gradient(180deg, ${t.goldLight}, ${t.gold})`, color: t.base, boxShadow: `0 8px 24px -10px ${t.gold}` }}
+              >
+                {site.heroCta || "اطلب الآن"}
+              </a>
+            </div>
+          ) : (
+          <>
           <div
             className="brand-fade mx-auto flex max-w-3xl flex-col items-center gap-5 rounded-[2rem] px-5 py-10"
             style={{ boxShadow: `inset 0 0 0 1px ${t.gold}, inset 0 0 0 6px ${t.base}00, inset 0 0 0 7px ${t.gold}55` }}
@@ -693,6 +802,8 @@ export function BrandHome({
               )}
             </div>
           </div>
+          </>
+          )}
         </section>
 
         {sections.map((s, i) => {
@@ -700,20 +811,20 @@ export function BrandHome({
             case "products":
               return <ProductsBlock key={i} section={s} site={site} products={products} locale={locale} />;
             case "text":
-              return <TextBlock key={i} section={s} site={site} />;
+              return <TextBlock key={i} section={s} site={site} band={band} />;
             case "steps":
-              return <StepsBlock key={i} section={s} site={site} />;
+              return <StepsBlock key={i} section={s} site={site} band={band} />;
             case "lab":
               return <LabBlock key={i} index={i} section={s} site={site} />;
             case "faq":
-              return <FaqBlock key={i} section={s} site={site} />;
+              return <FaqBlock key={i} section={s} site={site} band={band} />;
             case "image":
               return <ImageBlock key={i} section={s} site={site} />;
           }
         })}
       </main>
 
-      <BrandFooter brand={brand} site={site} />
+      <BrandFooter brand={brand} site={site} band={band} />
     </div>
   );
 }

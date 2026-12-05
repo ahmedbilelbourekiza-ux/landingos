@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useApiAction, ActionError } from "@/components/console/api-action";
 import type { ActionErrors } from "@/lib/console/action-errors";
 import { button, control, select, textarea, surface, surfacePad, sectionTitle, hint } from "@/components/console/ui/styles";
-import type { BrandSection, BrandSite } from "@/lib/brand-site/schema";
+import type { BrandBackground, BrandSection, BrandSite } from "@/lib/brand-site/schema";
 import type { BrandSiteLabels } from "@/lib/brand-site/labels";
 import { ImageInput, type ImageInputStrings } from "@/components/console/erp/image-input";
 
@@ -28,6 +28,7 @@ const EMPTY_SITE: BrandSite = {
     base: "#141110", deep: "#5A1420", gold: "#C9A24A", goldLight: "#E3C77A",
     cream: "#F6EEDC", ink: "#141110", font: "cairo",
   },
+  heroLayout: "card",
   sections: [{ type: "products" }],
   cards: [],
   socials: {},
@@ -151,6 +152,15 @@ export function BrandSiteEditor({
   const setCard = (slug: string, p: { color?: string; subtitle?: string }) =>
     patch({ cards: cardRows.map((c) => (c.slug === slug ? { ...c, ...p } : c)) });
 
+  // BS.6 — one upload control's strings, for the logo / main photo / background.
+  const media = (label: string): ImageInputStrings => ({
+    label, upload: L.upload, uploading: L.uploading, remove: L.remove, urlHint: L.urlHint, failed: L.uploadFailed,
+  });
+  const bg: BrandBackground = site.background ?? {
+    kind: "default", scope: "hero", angle: 160, flow: false, shade: 35,
+  };
+  const setBg = (p: Partial<BrandBackground>) => patch({ background: { ...bg, ...p } });
+
   const save = async () => {
     const body = {
       name: name.trim(),
@@ -225,9 +235,10 @@ export function BrandSiteEditor({
         <div className="grid gap-3 sm:grid-cols-2">
           <Text label={L.name} value={name} onChange={setName} />
           <Text label={L.monogram} value={site.monogram} onChange={(v) => patch({ monogram: v.slice(0, 3) })} />
-          <Text label={L.logo} value={logo} onChange={setLogo} dir="ltr" placeholder="https://…" />
           <Text label={L.description} value={description} onChange={setDescription} />
         </div>
+        {/* BS.6 — upload from the computer, or paste a link: either works. */}
+        <ImageInput endpoint="/api/builder/upload" value={logo} onChange={setLogo} s={media(L.logo)} testId="brand-logo" />
         <p className={hint}>{L.logoHint}</p>
         <Text label={L.slogan} value={site.slogan} onChange={(v) => patch({ slogan: v })} />
         <p className={hint}>{L.sloganHint}</p>
@@ -257,7 +268,132 @@ export function BrandSiteEditor({
           <Text label={L.heroCta} value={site.heroCta} onChange={(v) => patch({ heroCta: v })} />
         </div>
         <Text label={L.heroText} value={site.heroText} onChange={(v) => patch({ heroText: v })} area />
-        <Text label={L.heroImage} value={site.heroImage} onChange={(v) => patch({ heroImage: v })} dir="ltr" placeholder="https://…" />
+        <ImageInput
+          endpoint="/api/builder/upload"
+          value={site.heroImage ?? ""}
+          onChange={(v) => patch({ heroImage: v })}
+          s={media(L.heroImage)}
+          size="lg"
+          testId="brand-hero-image"
+        />
+        <label className="flex max-w-md flex-col gap-1 text-xs text-muted-foreground">
+          {L.heroLayout}
+          <select
+            className={select}
+            value={site.heroLayout ?? "card"}
+            onChange={(e) => patch({ heroLayout: e.target.value as "card" | "banner" })}
+            data-testid="brand-hero-layout"
+          >
+            <option value="card">{L.heroLayoutCard}</option>
+            <option value="banner">{L.heroLayoutBanner}</option>
+          </select>
+        </label>
+      </Box>
+
+      {/* BS.6 — the background: a colour, a gradient, a photo or a video. */}
+      <Box title={L.background}>
+        <p className={hint}>{L.backgroundHint}</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            {L.bgKind}
+            <select
+              className={select}
+              value={bg.kind}
+              onChange={(e) => {
+                const kind = e.target.value as BrandBackground["kind"];
+                setBg({
+                  kind,
+                  ...(kind === "gradient" && !bg.colors ? { colors: [site.theme.base, site.theme.deep, site.theme.gold] } : {}),
+                  ...(kind === "color" && !bg.color ? { color: site.theme.base } : {}),
+                });
+              }}
+              data-testid="brand-bg-kind"
+            >
+              <option value="default">{L.bgDefault}</option>
+              <option value="color">{L.bgColor}</option>
+              <option value="gradient">{L.bgGradient}</option>
+              <option value="image">{L.bgImage}</option>
+              <option value="video">{L.bgVideo}</option>
+            </select>
+          </label>
+          {bg.kind !== "default" ? (
+            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+              {L.bgScope}
+              <select className={select} value={bg.scope} onChange={(e) => setBg({ scope: e.target.value as "hero" | "page" })} data-testid="brand-bg-scope">
+                <option value="hero">{L.bgScopeHero}</option>
+                <option value="page">{L.bgScopePage}</option>
+              </select>
+            </label>
+          ) : null}
+        </div>
+
+        {bg.kind === "color" ? <Color label={L.bgColor} value={bg.color} onChange={(v) => setBg({ color: v })} /> : null}
+
+        {bg.kind === "gradient" ? (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-end gap-3">
+              {(bg.colors ?? []).map((c, i, all) => (
+                <span key={i} className="flex items-end gap-1">
+                  <Color label={`${L.bgColors} ${i + 1}`} value={c} onChange={(v) => setBg({ colors: all.map((x, j) => (j === i ? v : x)) })} />
+                  {all.length > 2 ? (
+                    <button type="button" className={button("ghost", "sm")} onClick={() => setBg({ colors: all.filter((_, j) => j !== i) })} aria-label={L.remove}>
+                      ×
+                    </button>
+                  ) : null}
+                </span>
+              ))}
+              {(bg.colors ?? []).length < 5 ? (
+                <button type="button" className={button("default", "sm")} onClick={() => setBg({ colors: [...(bg.colors ?? []), site.theme.gold] })}>
+                  {L.bgAddColor}
+                </button>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-4">
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                {L.bgAngle}
+                <input type="range" min={0} max={360} value={bg.angle} onChange={(e) => setBg({ angle: Number(e.target.value) })} />
+                <span className="w-10 tabular-nums">{bg.angle}°</span>
+              </label>
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                <input type="checkbox" checked={bg.flow} onChange={(e) => setBg({ flow: e.target.checked })} />
+                {L.bgFlow}
+              </label>
+            </div>
+            <div
+              aria-hidden="true"
+              className="h-16 rounded border border-border"
+              style={{ background: `linear-gradient(${bg.angle}deg, ${(bg.colors ?? []).join(", ")})` }}
+            />
+          </div>
+        ) : null}
+
+        {bg.kind === "image" ? (
+          <ImageInput endpoint="/api/builder/upload" value={bg.image ?? ""} onChange={(v) => setBg({ image: v })} s={media(L.bgImage)} size="lg" testId="brand-bg-image" />
+        ) : null}
+
+        {bg.kind === "video" ? (
+          <div className="space-y-3">
+            <p className={hint}>{L.bgVideoHint}</p>
+            <ImageInput
+              endpoint="/api/builder/upload"
+              value={bg.video ?? ""}
+              onChange={(v) => setBg({ video: v })}
+              s={{ ...media(L.bgVideo), upload: L.uploadVideo }}
+              accept="video/mp4,video/webm"
+              video
+              testId="brand-bg-video"
+            />
+            <ImageInput endpoint="/api/builder/upload" value={bg.poster ?? ""} onChange={(v) => setBg({ poster: v })} s={media(L.bgPoster)} testId="brand-bg-poster" />
+          </div>
+        ) : null}
+
+        {bg.kind === "image" || bg.kind === "video" ? (
+          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+            {L.bgShade}
+            <input type="range" min={0} max={85} value={bg.shade} onChange={(e) => setBg({ shade: Number(e.target.value) })} />
+            <span className="w-10 tabular-nums">{bg.shade}%</span>
+          </label>
+        ) : null}
       </Box>
 
       <Box title={L.cards}>

@@ -30,10 +30,39 @@ import { isR2Configured, getObject, getPublicUrl } from "@/lib/r2";
 // bucket before setting it. On an ephemeral host there is nothing to orphan.
 //
 // This route is PUBLIC: storefront product images must be visible to
-// customers who are not logged in. It only ever returns image bytes.
+// customers who are not logged in. It only ever returns uploaded media
+// (images, and since BS.6 a brand's background video).
+//
+// BS.6 — BYTE RANGES. Safari/iOS will not play a <video> from a server that
+// ignores `Range`, so a request carrying one gets a 206 with just that slice
+// (R2 cuts it, so a 30 MB file is never read whole for 64 KB). One range per
+// request, which is all a browser asks for when streaming media.
+
+/** "bytes=START-END" / "bytes=START-" / "bytes=-SUFFIX" → inclusive [start, end] within size, or null. */
+function parseRange(header: string | null, size: number): [number, number] | null {
+  const m = header?.match(/^bytes=(\d*)-(\d*)$/);
+  if (!m || (m[1] === "" && m[2] === "")) return null;
+  let start: number;
+  let end: number;
+  if (m[1] === "") {
+    start = Math.max(0, size - Number(m[2]));
+    end = size - 1;
+  } else {
+    start = Number(m[1]);
+    end = m[2] === "" ? size - 1 : Math.min(Number(m[2]), size - 1);
+  }
+  return start <= end && start < size ? [start, end] : null;
+}
+
+const MEDIA_HEADERS = {
+  "Accept-Ranges": "bytes",
+  // Filenames are UUIDs and content never changes for a given name, so this
+  // is safe to cache aggressively.
+  "Cache-Control": "public, max-age=31536000, immutable",
+};
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
 ) {
   try {
@@ -87,14 +116,18 @@ export async function GET(
 
     // 2. Private R2 bucket — proxy the object through this route.
     if (isR2Configured()) {
-      const object = await getObject(key);
+      const range = req.headers.get("range");
+      const ranged = range && /^bytes=\d*-\d*$/.test(range) ? range : undefined;
+      const object = await getObject(key, ranged);
       if (object) {
+        const partial = Boolean(ranged && object.contentRange);
         return new Response(new Uint8Array(object.body), {
-          status: 200,
+          status: partial ? 206 : 200,
           headers: {
+            ...MEDIA_HEADERS,
             "Content-Type": object.contentType ?? contentTypeFor(filename),
             "Content-Length": String(object.body.byteLength),
-            "Cache-Control": "public, max-age=31536000, immutable",
+            ...(partial ? { "Content-Range": object.contentRange! } : {}),
           },
         });
       }
@@ -124,14 +157,27 @@ export async function GET(
       return new Response("Not found", { status: 404 });
     }
 
+    const span = parseRange(req.headers.get("range"), file.byteLength);
+    if (span) {
+      const [start, end] = span;
+      const slice = file.subarray(start, end + 1);
+      return new Response(new Uint8Array(slice), {
+        status: 206,
+        headers: {
+          ...MEDIA_HEADERS,
+          "Content-Type": contentTypeFor(filename),
+          "Content-Length": String(slice.byteLength),
+          "Content-Range": `bytes ${start}-${end}/${file.byteLength}`,
+        },
+      });
+    }
+
     return new Response(new Uint8Array(file), {
       status: 200,
       headers: {
+        ...MEDIA_HEADERS,
         "Content-Type": contentTypeFor(filename),
         "Content-Length": String(file.byteLength),
-        // Filenames are UUIDs and content never changes for a given name,
-        // so this is safe to cache aggressively.
-        "Cache-Control": "public, max-age=31536000, immutable",
       },
     });
   } catch (error) {
