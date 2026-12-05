@@ -56,7 +56,8 @@ export default async function BuilderPagesScreen({
      a merchant with none never sees a door to an empty room. */
   const db = forTenant(session.auth!.tenantId);
   // BS.2 — the brand chosen in the console header: only its landing pages.
-  const brandW = pageBrandWhere(await readBrandScope(session.auth!.tenantId));
+  const brandScope = await readBrandScope(session.auth!.tenantId);
+  const brandW = pageBrandWhere(brandScope);
   const [pages, archivedCount, publicOrigin] = await Promise.all([
     db.landingPage.findMany({
       where: andBrand<Record<string, unknown>>(
@@ -135,8 +136,14 @@ export default async function BuilderPagesScreen({
           // workspace's: offering "create your first page" to someone who came
           // looking for what they archived would answer a question they did
           // not ask.
-          title={showArchived ? t("builder.pages.archivedEmpty") : t("builder.overview.firstPageTitle")}
-          description={showArchived ? t("builder.pages.archivedHint") : t("builder.overview.firstPageHint")}
+          // BS.5 — and a brand's emptiness is not the store's: the store may
+          // have dozens of pages, none of them under this brand yet.
+          title={showArchived ? t("builder.pages.archivedEmpty")
+            : brandScope ? t("builder.pages.brandEmpty", { brand: brandScope.name })
+            : t("builder.overview.firstPageTitle")}
+          description={showArchived ? t("builder.pages.archivedHint")
+            : brandScope ? t("builder.pages.brandEmptyHint", { brand: brandScope.name })
+            : t("builder.overview.firstPageHint")}
           action={
             mayEdit && !showArchived ? (
               <Link href="/console/builder/pages/new" className="ui-btn ui-btn-primary tap">

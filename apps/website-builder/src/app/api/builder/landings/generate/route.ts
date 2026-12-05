@@ -16,6 +16,7 @@ import {
 import { slugify, slugHasLetter, SLUG_HAS_LETTER, SLUG_NEEDS_LETTER } from "@/lib/landing/create";
 import { readTenantImage } from "@/lib/landing/image-bytes";
 import { themeFromImage } from "@/lib/landing/palette";
+import { brandIdForNewPage } from "@/lib/console/brand-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -214,6 +215,9 @@ export const POST = tenantRoute("website-builder:pages:write", async ({ db, req,
       modelSlug ||
       "page";
 
+    // BS.5 — born into the brand chosen in the console header, if any.
+    const brandId = await brandIdForNewPage(db);
+
     try {
       const created = await withTenant(tenantId, async (tx) => {
         let slug = "";
@@ -250,6 +254,7 @@ export const POST = tenantRoute("website-builder:pages:write", async ({ db, req,
             seoTitle: copy.seoTitle ?? null,
             seoDescription: copy.seoDescription ?? null,
             themeId: theme?.id ?? null,
+            brandId,
             media: {
               create: imageUrls.map((url, i) => ({
                 tenantId,

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { tenantRoute, apiOk, apiError, pagination } from "@/lib/api/route";
 import { triggerProductWebhook } from "@/lib/webhooks/tenant-triggers";
 import { SLUG_HAS_LETTER, SLUG_NEEDS_LETTER } from "@/lib/landing/create";
+import { brandIdForNewPage } from "@/lib/console/brand-scope";
 
 export const dynamic = "force-dynamic";
 
@@ -85,8 +86,10 @@ export const POST = tenantRoute("website-builder:pages:write", async ({ db, req,
     return apiError(409, "SLUG_TAKEN", "A page with that address already exists.");
   }
 
+  // BS.5 — born into the brand chosen in the console header, if any.
+  const brandId = await brandIdForNewPage(db);
   const created = await (db as any).landingPage.create({
-    data: { ...parsed.data, tenantId: session.auth!.tenantId },
+    data: { ...parsed.data, tenantId: session.auth!.tenantId, ...(brandId ? { brandId } : {}) },
     select: { id: true, title: true, slug: true, status: true },
   });
 

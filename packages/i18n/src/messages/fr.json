@@ -45,6 +45,8 @@
       "archivedCount": "Archivées ({count})",
       "backToActive": "Retour aux pages actives",
       "archivedEmpty": "Aucune page archivée.",
+      "brandEmpty": "Aucune page sous {brand} pour l'instant",
+      "brandEmptyHint": "Une page appartient à une marque quand vous la choisissez dans la section Général de la page. Les pages créées pendant que {brand} est choisie en haut y sont ajoutées automatiquement.",
       "archivedHint": "Ces pages ne sont plus en ligne. Leurs commandes sont conservées, et une restauration les remet en brouillon.",
       "colPage": "Page",
       "colPrice": "Prix",
@@ -329,6 +331,8 @@
     "editor": {
       "back": "Retour aux pages de vente",
       "unsavedChanges": "Modifications non enregistrées",
+      "publishBlockedBySave": "La page n'a pas été publiée : une section n'a pas pu être enregistrée. Voyez l'erreur ci-dessous, corrigez-la et réessayez.",
+      "publishFailed": "La page n'a pas pu être publiée. Réessayez.",
       "unsaved": "Non enregistré",
       "failed": "Erreur",
       "preview": "Aperçu",

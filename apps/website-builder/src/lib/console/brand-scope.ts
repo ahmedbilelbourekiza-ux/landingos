@@ -50,6 +50,24 @@ export const readBrandScope = cache(async (tenantId: string): Promise<BrandScope
   return row ? { id: row.id, name: row.name, slug: row.slug } : null;
 });
 
+/**
+ * BS.5 — the brand a NEW page is born into: the header's choice. A page
+ * created while "SELLIORA MIEL" is picked used to be born brandless, so it
+ * vanished from the very list the merchant had just created it in and landed
+ * on the store home instead. This is the one exception to "a view filter,
+ * never a rule": it only fills a blank, and the editor's Brand field still
+ * changes it.
+ *
+ * Takes the route's tenant-bound `db`, so a cookie naming another tenant's
+ * brand resolves to nothing and the page is simply born brandless.
+ */
+export async function brandIdForNewPage(db: any): Promise<string | null> {
+  const id = (await cookies()).get(BRAND_SCOPE_COOKIE)?.value?.trim();
+  if (!id || id.length > 64) return null;
+  const row = await db.brand.findFirst({ where: { id }, select: { id: true } });
+  return row?.id ?? null;
+}
+
 type Where = Record<string, unknown>;
 
 /** AND a brand condition onto an existing where, leaving it untouched when unscoped. */

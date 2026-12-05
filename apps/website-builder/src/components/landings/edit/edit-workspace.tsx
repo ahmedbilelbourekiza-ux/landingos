@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 
 import type { PreviewState } from "@/types/preview";
 import type { StorefrontStoreData } from "@/types/landing";
@@ -17,6 +18,7 @@ import { PublishDialog } from "./publish-dialog";
 import { LeaveWarningDialog } from "./leave-warning-dialog";
 import { VersionHistoryDialog } from "./version-history-dialog";
 import { useBuilderApi } from "@/lib/builder/api-base";
+import { SectionSaveRegistryContext, createSectionSaveRegistry } from "./section/use-section-state";
 import type { VariantStockContext } from "@/lib/landing/variant-stock";
 
 export function EditWorkspace({
@@ -59,6 +61,10 @@ export function EditWorkspace({
   // console mount the same components against different bases.
   const api = useBuilderApi();
   const router = useRouter();
+  const t = useTranslations();
+  // BS.5 — every section registers here so Publish can save them first.
+  const [saveRegistry] = React.useState(createSectionSaveRegistry);
+  const [publishError, setPublishError] = React.useState<string | null>(null);
 
   const [preview, setPreview] = React.useState<PreviewState>(initialPreview);
   const [publishStatus, setPublishStatus] = React.useState<PublishStatus>(initialStatus);
@@ -96,7 +102,17 @@ export function EditWorkspace({
   const handlePublishConfirm = async () => {
     setPublishStatus("PUBLISHING");
     setPublishDialogOpen(false);
+    setPublishError(null);
     try {
+      // BS.5 — save every section with unsaved changes BEFORE going live.
+      // Publish only flips the page live; without this, a changed Brand (or
+      // anything) was dropped while the "Unsaved changes" badge cleared. A
+      // section that fails keeps its own error message, and nothing goes live.
+      if (!(await saveRegistry.saveUnsaved())) {
+        setPublishError(t("builder.editor.publishBlockedBySave"));
+        setPublishStatus(publishedRef.current ? "PUBLISHED" : "DRAFT");
+        return;
+      }
       const res = await fetch(api(`/landings/${landingId}/publish`), { method: "POST" });
       const json = await res.json();
       if (json.success) {
@@ -104,9 +120,11 @@ export function EditWorkspace({
         setHasUnsavedChanges(false);
         publishedRef.current = true;
       } else {
+        setPublishError(t("builder.editor.publishFailed"));
         setPublishStatus(publishedRef.current ? "PUBLISHED" : "DRAFT");
       }
     } catch {
+      setPublishError(t("builder.editor.publishFailed"));
       setPublishStatus(publishedRef.current ? "PUBLISHED" : "DRAFT");
     }
   };
@@ -143,6 +161,7 @@ export function EditWorkspace({
   };
 
   return (
+    <SectionSaveRegistryContext.Provider value={saveRegistry}>
     <div className="flex flex-col">
       <EditWorkspaceHeader
         landingTitle={landingTitle}
@@ -155,6 +174,14 @@ export function EditWorkspace({
         onOpenLanding={handleOpenLanding}
         onBack={handleBack}
       />
+
+      {publishError && (
+        <div role="alert" className="mx-auto mt-4 w-full max-w-7xl px-4 sm:px-6">
+          <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            {publishError}
+          </p>
+        </div>
+      )}
 
       <div className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6">
         <div className="grid gap-6 lg:grid-cols-[1fr_320px] lg:gap-8">
@@ -201,5 +228,6 @@ export function EditWorkspace({
         onConfirm={handleLeaveConfirm}
       />
     </div>
+    </SectionSaveRegistryContext.Provider>
   );
 }

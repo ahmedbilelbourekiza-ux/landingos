@@ -60,6 +60,47 @@ export interface SectionState {
   error: string | null;
 }
 
+/* =============================================================================
+ * BS.5 — Publish saves what you changed first.
+ *
+ * Each section saves on its OWN Save button. The header's Publish/Update only
+ * flips the page live, so a merchant who picked a Brand and then pressed
+ * Update republished the OLD page and watched the "Unsaved changes" badge
+ * disappear: the change was silently thrown away (seen on prod, 5 Dec 2026).
+ *
+ * Every section registers here; the workspace saves each unsaved one, in
+ * order, before it publishes, and refuses to publish if any save fails.
+ * Outside the editor there is no registry and the hook behaves as before.
+ * ========================================================================== */
+export interface SectionSaveRegistry {
+  register(entry: SectionSaveEntry): () => void;
+  /** Saves every unsaved section in registration order. False = one failed (it shows why). */
+  saveUnsaved(): Promise<boolean>;
+}
+
+interface SectionSaveEntry {
+  isUnsaved(): boolean;
+  save(): Promise<boolean>;
+}
+
+export function createSectionSaveRegistry(): SectionSaveRegistry {
+  const entries = new Set<SectionSaveEntry>();
+  return {
+    register(entry) {
+      entries.add(entry);
+      return () => { entries.delete(entry); };
+    },
+    async saveUnsaved() {
+      for (const entry of [...entries]) {
+        if (entry.isUnsaved() && !(await entry.save())) return false;
+      }
+      return true;
+    },
+  };
+}
+
+export const SectionSaveRegistryContext = React.createContext<SectionSaveRegistry | null>(null);
+
 // The hook every section uses to manage its save lifecycle. The `save`
 // function passed in performs the real API call; the state machine handles
 // the idle → dirty → saving → saved/error transitions and exposes the
@@ -92,6 +133,9 @@ export function useSectionState(options: {
   const [status, setStatus] = React.useState<SectionStatus>("idle");
   const [error, setError] = React.useState<string | null>(null);
   const savedTimer = React.useRef<ReturnType<typeof setTimeout>>(undefined);
+  // The registry asks "unsaved?" outside render, so it reads a ref, not state.
+  const statusRef = React.useRef<SectionStatus>("idle");
+  statusRef.current = status;
 
   const markDirty = React.useCallback(() => {
     setError(null);
@@ -104,7 +148,10 @@ export function useSectionState(options: {
     setStatus("idle");
   }, []);
 
-  const save = React.useCallback(async () => {
+  // Resolves true when the section saved. The Save button ignores it; the
+  // publish path (BS.5) stops on false.
+  const attempt = React.useCallback(async (): Promise<boolean> => {
+    statusRef.current = "saving";
     setStatus("saving");
     setError(null);
     try {
@@ -114,6 +161,8 @@ export function useSectionState(options: {
         () => setStatus("idle"),
         options.savedDurationMs ?? 1500,
       );
+      statusRef.current = "saved";
+      return true;
     } catch (e) {
       // Three kinds of failure, said three different ways, because the fix
       // differs: the API refused and named why; `fetch` rejected, which is a
@@ -123,9 +172,24 @@ export function useSectionState(options: {
       if (e instanceof ApiRefusal) setError(errors[e.code] ?? errors[FALLBACK]);
       else if (e instanceof TypeError) setError(errors.NETWORK ?? errors[FALLBACK]);
       else setError(errors[FALLBACK]);
+      statusRef.current = "error";
       setStatus("error");
+      return false;
     }
   }, [options, errors]);
+
+  const save = React.useCallback(async () => { await attempt(); }, [attempt]);
+
+  const registry = React.useContext(SectionSaveRegistryContext);
+  const attemptRef = React.useRef(attempt);
+  attemptRef.current = attempt;
+  React.useEffect(() => {
+    if (!registry) return;
+    return registry.register({
+      isUnsaved: () => statusRef.current === "dirty" || statusRef.current === "error",
+      save: () => attemptRef.current(),
+    });
+  }, [registry]);
 
   // Cleanup the saved→idle timer if the component unmounts mid-success.
   React.useEffect(() => () => clearTimeout(savedTimer.current), []);

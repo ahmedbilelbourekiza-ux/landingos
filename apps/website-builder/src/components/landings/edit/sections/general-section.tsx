@@ -23,6 +23,11 @@ import { actionErrors, FALLBACK } from "@/lib/console/action-errors";
 
 export interface GeneralPreviewValues {
   title: string;
+  /* BS.5 — the SAVED address. It was never loaded: the form started without
+     one and the title-follow effect filled it in, so an Arabic title opened
+     as a bare «/» (every save refused) and a Latin title could silently move
+     a page — and every ad pointing at it — to a new address on save. */
+  slug: string;
   description: string;
   buttonText: string;
   announcement: string;
@@ -125,12 +130,20 @@ export function GeneralSection({
 
   const { register, control, setValue, trigger, reset } = form;
 
-  const slugTouched = React.useRef(false);
+  /* BS.5 — a page that already HAS an address keeps it. This effect also runs
+     on mount, and it rewrote the saved address from the title every time the
+     editor opened: an Arabic title («عسل الجرجير») slugifies to "", so the
+     Address field came up as a bare «/» and every General save was refused
+     (422 "too small"), dropping the Brand pick with it (seen on prod,
+     5 Dec 2026). Following the title is only for an address never set, and
+     an empty derivation never overwrites one. */
+  const slugTouched = React.useRef(Boolean(initialValues.slug));
   const titleValue = useWatch({ control, name: "title" });
 
   React.useEffect(() => {
     if (slugTouched.current) return;
-    setValue("slug", slugify(titleValue ?? ""), { shouldValidate: false });
+    const derived = slugify(titleValue ?? "");
+    if (derived) setValue("slug", derived, { shouldValidate: false });
   }, [titleValue, setValue]);
 
   React.useEffect(() => {
@@ -144,6 +157,7 @@ export function GeneralSection({
   const themeIdValue = useWatch({ control, name: "themeId" });
   const categoryIdValue = useWatch({ control, name: "categoryId" });
   const brandIdValue = useWatch({ control, name: "brandId" });
+  const slugValue = useWatch({ control, name: "slug" });
 
   React.useEffect(() => {
     // The workspace REPLACES the slice with this object, so every field the
@@ -155,6 +169,7 @@ export function GeneralSection({
     // picker is a preview control like any other field.
     onPreviewChange({
       title: titleValue ?? "",
+      slug: slugValue ?? "",
       description: descriptionValue ?? "",
       buttonText: buttonValue ?? "",
       announcement: announcementValue ?? "",
@@ -162,7 +177,7 @@ export function GeneralSection({
       themeId: themeIdValue ?? null,
       brandId: brandIdValue ?? null,
     });
-  }, [titleValue, descriptionValue, buttonValue, announcementValue, categoryIdValue, themeIdValue, brandIdValue, onPreviewChange]);
+  }, [titleValue, slugValue, descriptionValue, buttonValue, announcementValue, categoryIdValue, themeIdValue, brandIdValue, onPreviewChange]);
 
   const handleSave = async () => {
     const valid = await trigger();
@@ -172,7 +187,7 @@ export function GeneralSection({
 
   const handleCancel = () => {
     reset(initialValues);
-    slugTouched.current = false;
+    slugTouched.current = Boolean(initialValues.slug);
     section.reset();
   };
 
@@ -181,7 +196,6 @@ export function GeneralSection({
     setValue("slug", e.target.value, { shouldValidate: true });
   };
 
-  const slugValue = useWatch({ control, name: "slug" });
   const descLength = (descriptionValue ?? "").length;
 
   /* LB.22 — generating a theme from the hero image.

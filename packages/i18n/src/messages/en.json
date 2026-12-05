@@ -45,6 +45,8 @@
       "archivedCount": "Archived ({count})",
       "backToActive": "Back to active pages",
       "archivedEmpty": "Nothing archived.",
+      "brandEmpty": "No pages under {brand} yet",
+      "brandEmptyHint": "A page belongs to a brand when you pick the brand in the page's General section. Pages you create while {brand} is chosen at the top join it automatically.",
       "archivedHint": "These pages are off your storefront. Their orders are kept, and restoring brings a page back as a draft.",
       "colPage": "Page",
       "colPrice": "Price",
@@ -329,6 +331,8 @@
     "editor": {
       "back": "Back to landing pages",
       "unsavedChanges": "Unsaved changes",
+      "publishBlockedBySave": "The page was not published: a section could not be saved. See the error below, fix it and try again.",
+      "publishFailed": "The page could not be published. Please try again.",
       "unsaved": "Unsaved",
       "failed": "Error",
       "preview": "Preview",

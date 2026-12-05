@@ -177,6 +177,7 @@ export function toPreviewState(page: LandingWithRelations): PreviewState {
   return {
     general: {
       title: page.title,
+      slug: page.slug,
       description: page.description ?? "",
       buttonText: page.ctaButtonText ?? page.buttonText,
       announcement: page.announcement ?? "",

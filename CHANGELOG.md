@@ -10,6 +10,70 @@ touched, any **migration**, and any **risk**.
 
 ---
 
+## BS.5 — Brand pages: Publish keeps what you changed, new pages join the chosen brand — 5 Dec 2026
+
+**Why.** The owner created «عسل الجرجير» (`/cresson-miel`) with SELLIORA MIEL
+chosen in the console header. It was born brandless, so it was missing from
+the brand's own page list (which said «create your first page») and showed on
+the store home. They then picked SELLIORA MIEL in the page's Brand field and
+pressed **Update**. Publish only flips a page live; each editor section saves
+on its own Save button. So the old page was republished, the brand choice was
+dropped, and the "Unsaved changes" badge cleared anyway. Render logs showed
+`page.published` at 13:59:17 with no `product.updated`.
+
+**What changed.**
+- **Publish saves first.** Every editor section registers with the workspace
+  (`SectionSaveRegistryContext`). Publish/Update saves each section with
+  unsaved changes, in order, then publishes. If a save fails, nothing goes
+  live: the section shows its own error and a banner under the header says
+  why. A failed publish now says so too, where before it failed silently.
+  Outside the editor there is no registry, so sections behave as before.
+- **The editor loads the page's saved address.** `toPreviewState` never put
+  `slug` in the General values, so the Address field started empty and the
+  title-follow effect filled it in. For an Arabic title («عسل الجرجير») that
+  gives "", so the field opened as a bare «/» and every General save was
+  refused (422, "That value was not accepted"). That is why the Brand pick
+  never stuck, even with the section's own Save. For a Latin title, saving
+  General could quietly move the page, and the ads pointing at it, to an
+  address built from the title. Now the saved address is loaded. The title
+  only fills an address that was never set, and an empty result never
+  overwrites one.
+- **New pages join the header's brand.** `brandIdForNewPage(db)` reads the
+  `los_brand` cookie and checks it under the route's tenant-bound db. Both
+  create paths (`POST /api/builder/landings` and AI generate) set `brandId`
+  from it. "All brands", or a stale cookie, leaves the page brandless as
+  before. The editor's Brand field still changes it.
+- **An empty brand list names the brand.** It now reads «No pages under
+  {brand} yet» and explains how a page joins a brand, instead of
+  «create your first page».
+
+**Files.** `components/landings/edit/section/use-section-state.ts`,
+`components/landings/edit/edit-workspace.tsx`, `lib/console/brand-scope.ts`,
+`app/api/builder/landings/route.ts`,
+`app/api/builder/landings/generate/route.ts`,
+`app/console/builder/(shell)/pages/page.tsx`,
+`components/landings/edit/sections/general-section.tsx`,
+`lib/landing/mappers.ts`, `packages/i18n` (ar/en/fr:
+`builder.editor.publishBlockedBySave`, `publishFailed`,
+`builder.pages.brandEmpty`, `brandEmptyHint`),
+`test/builder-brands.test.ts` (+2).
+
+**Production data (owner-approved).** Page `cmxah1lco0015oq018q4rx5y4`
+(`cresson-miel`) attached to SELLIORA MIEL with a guarded UPDATE. It is
+still published at the same address, has left the store home, and is linked
+from `/brand/selliora-miel`. The owner had made the brand visible at 12:07 UTC.
+
+**Verified.** tsc still at the 275 baseline. 188/188 tests pass
+(builder-brands incl. 2 new BS.5 tests, builder-sections, brand-site,
+console-shell, version-history-loop, builder-api). Clicked through on a local
+build with a throwaway dev store: an Arabic-titled page opens with its
+address, and picking a brand then pressing Update (no section Save) stores
+the brand, keeps the address and stays published. A failing section blocks
+the publish with the banner.
+
+**Migration.** None. **Risk.** Low. Publish now does section saves first, and
+those are the same PATCH calls the Save buttons already make.
+
 ## SM.1 — SELLIORA MIEL set up on production (hidden), the test page removed — production data only, 4–5 Dec 2026
 
 No code change. Records what was done to production around the BS deploy.
@@ -50,7 +114,8 @@ order exists in prod to look at. No order was placed.
   `-miellat`, `-mix` (no pages yet), all 5 lab rows, FAQ «69 ولاية»
   (store delivers to 56 today), monogram «M», socials = only
   `https://selliora-miel.netlify.app` (the jar QR target). Instagram, Facebook,
-  TikTok read from that site, NOT applied yet; WhatsApp intentionally empty.
+  TikTok read from that site and applied afterwards with the owner's OK,
+  tracking parameters removed; WhatsApp intentionally empty.
 
 **Before the brand goes public:** box pages (unpublished until then), hero
 image, lab report photos, delivery prices for the missing wilayas, owner's OK.

@@ -1,5 +1,6 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import { asPlatform, withTenant, disconnect, deleteTenant } from '@landingos/db';
 import { createSession, destroySessionsForUser, SESSION_COOKIE, hashPassword } from '@landingos/auth';
@@ -202,6 +203,45 @@ describe('brands (end to end)', { skip }, () => {
       (tx as any).landingPage.findUnique({ where: { id: pageId }, select: { brandId: true } }),
     );
     assert.equal(page.brandId, brandId);
+  });
+
+  test('BS.5 — a page created while a brand is chosen in the header is born into it', async () => {
+    async function create(slug: string, brandCookie?: string) {
+      const res = await fetch(BASE + '/api/builder/landings', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          cookie: `${SESSION_COOKIE}=${tokens.owner}` + (brandCookie ? `; los_brand=${brandCookie}` : ''),
+        },
+        body: JSON.stringify({ title: 'عسل', slug, price: 9900 }),
+      });
+      const json: any = await res.json();
+      assert.equal(res.status, 201, JSON.stringify(json));
+      const row: any = await withTenant(tenantId, (tx) =>
+        (tx as any).landingPage.findUnique({ where: { id: json.data.id }, select: { brandId: true } }),
+      );
+      return row.brandId as string | null;
+    }
+    assert.equal(await create('bs5-scoped', brandId), brandId);
+    assert.equal(await create('bs5-unscoped'), null, '"All brands" keeps the old behaviour');
+    assert.equal(await create('bs5-ghost', 'not-a-brand'), null, 'a stale cookie is ignored, not an error');
+  });
+
+  test('BS.5 — an empty brand list says the BRAND has no pages, not "create your first page"', async () => {
+    const res = await api('POST', '/api/builder/brands', tokens.owner, { name: 'Empty Honey', slug: 'empty-honey' });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    const html = await fetch(BASE + '/console/builder/pages', {
+      headers: { cookie: `${SESSION_COOKIE}=${tokens.owner}; los_brand=${res.body.data.id}` },
+    }).then((r) => r.text());
+    assert.ok(html.includes('data-testid="landings-table"'));
+    // The header's brand picker names it too, so look for the sentence itself
+    // in whichever console language this request rendered in.
+    const said = ['ar', 'en', 'fr'].some((l) => {
+      const m = JSON.parse(readFileSync(new URL(`../../../packages/i18n/src/messages/${l}.json`, import.meta.url), 'utf8'));
+      return html.includes(String(m.builder.pages.brandEmpty).replace('{brand}', 'Empty Honey'));
+    });
+    assert.ok(said, 'the empty state names the brand');
+    await api('DELETE', `/api/builder/brands/${res.body.data.id}`, tokens.owner);
   });
 
   test('LB.36 — the public page wears the BRAND: header, <title>, og:site_name, favicon', async () => {
