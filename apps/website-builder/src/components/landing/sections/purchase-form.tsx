@@ -96,6 +96,7 @@ export function PurchaseForm({
   homeDeliveryEnabled,
   stopDeskEnabled,
   assurances,
+  previewQuote,
 }: {
   store: LandingOrderStore;
   landingId: string;
@@ -107,6 +108,8 @@ export function PurchaseForm({
   stopDeskEnabled: boolean;
   /** BS.1 — the brand's own lines replace the default strip below the button. */
   assurances?: string[];
+  /** Editor preview drawer only — see `LandingPageData.previewQuote`. */
+  previewQuote?: { landingId: string; freeShipping: boolean };
 }) {
   // Bound to this storefront tenant by StorefrontApiProvider.
   const api = useStorefrontApi();
@@ -237,17 +240,24 @@ export function PurchaseForm({
        the company's rates, and a page with its own delivery price would show
        one number in the dropdown and charge another at checkout. The checkout
        route resolves from the same function with the same id. */
-    fetch(api(`/wilayas?landingPageId=${encodeURIComponent(landingId)}`))
+    /* In the editor's preview drawer `landingId` is the placeholder "preview",
+       which quotes the company's rate — so free shipping and this product's
+       own prices looked broken there. The drawer passes the real id for the
+       quote alone; orders still go to the placeholder and are refused. */
+    const quoteId = previewQuote?.landingId ?? landingId;
+    fetch(api(`/wilayas?landingPageId=${encodeURIComponent(quoteId)}`))
       .then((r) => r.json())
       .then((json) => {
         if (!json?.success || !Array.isArray(json.data?.items)) return;
         const items: WilayaItem[] = json.data.items;
         setWilayas(items);
         const map: Record<number, WilayaPrices> = {};
+        // The drawer follows the editor's unsaved free-shipping switch too.
+        const free = previewQuote?.freeShipping === true;
         for (const w of items) {
           map[w.id] = {
-            home: w.homePrice == null ? null : Number(w.homePrice),
-            desk: w.deskPrice == null ? null : Number(w.deskPrice),
+            home: w.homePrice == null ? null : free ? 0 : Number(w.homePrice),
+            desk: w.deskPrice == null ? null : free ? 0 : Number(w.deskPrice),
           };
         }
         setPrices(map);
@@ -547,7 +557,7 @@ export function PurchaseForm({
                           : "var(--theme-text-muted)",
                       }}
                     >
-                      {formatPrice(price, currency)}
+                      {price === 0 ? STOREFRONT_COPY.freeShippingValue : formatPrice(price, currency)}
                     </span>
                   )}
                 </button>
@@ -574,7 +584,11 @@ export function PurchaseForm({
               )}
             </span>
             <span className="tabular-nums">
-              {shipping !== null ? formatPrice(shipping, currency) : "غير متاح"}
+              {shipping === null
+                ? "غير متاح"
+                : shipping === 0
+                  ? STOREFRONT_COPY.freeShippingValue
+                  : formatPrice(shipping, currency)}
             </span>
           </div>
           <div className="flex justify-between border-t pt-1 font-semibold">

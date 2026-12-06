@@ -497,6 +497,15 @@ export function orderFilters(params: URLSearchParams): Prisma.FulfillmentOrderWh
   const deliveryOutcome = get("deliveryOutcome");
   if (deliveryOutcome) where.deliveryOutcome = deliveryOutcome;
 
+  /* PF.1 — one product's orders ("today's orders for the honey"). The value is
+   * chosen from the product names the book actually holds (`orderProductChoices`),
+   * so this is an exact match — but case-insensitive, because the same product
+   * typed "Miel" by an agent and "miel" by a webhook is one product to the
+   * person filtering. A substring match would make "Miel" also pick up
+   * "Miel 1kg", which is a different product with its own name. */
+  const product = get("product");
+  if (product) where.product = { equals: product, mode: "insensitive" };
+
   // Explicit bounds win over a named window: `since`/`until` are what the API's
   // callers already send, and a caller who states both a range and a bound
   // means the bound.
@@ -593,12 +602,23 @@ export function orderFilterFields(opts: {
   readonly t: (key: string) => string;
   readonly statuses: readonly { value: string; label: string }[];
   readonly members?: readonly { value: string; label: string }[];
+  /** PF.1 — the product names to offer; omitted (or empty) hides the control. */
+  readonly products?: readonly { value: string; label: string }[];
 }): FilterFieldSpec[] {
   const { t } = opts;
   const fields: FilterFieldSpec[] = [
     { name: "search", label: t("erp.filters.search"), kind: "text", wide: true },
     { name: "status", label: t("erp.orders.status"), kind: "select", options: opts.statuses },
   ];
+
+  if (opts.products && opts.products.length > 0) {
+    fields.push({
+      name: "product",
+      label: t("erp.filters.product"),
+      kind: "select",
+      options: opts.products,
+    });
+  }
 
   if (opts.members) {
     fields.push({
@@ -796,4 +816,40 @@ export async function addCall(
   });
 
   return { ...call, noStart };
+}
+
+/**
+ * PF.1 — the product names the order-book filter offers.
+ *
+ * Read from the ORDERS, not the catalogue: an order carries its product as a
+ * string, and `orderFilters` matches that string. Offering catalogue names
+ * would offer choices that match nothing whenever the two spellings differ
+ * (see `product-match.ts` for how often they do). Names that differ only by
+ * case or spacing are folded into one choice, since `orderFilters` matches
+ * case-insensitively anyway.
+ *
+ * `where` is the caller's own scope (and brand), so an agent is offered only
+ * products from orders they can see. Bounded: a tenant with thousands of
+ * one-off typed names gets the 300 with the most orders, alphabetised.
+ */
+export async function orderProductChoices(
+  db: TenantDb,
+  where: Prisma.FulfillmentOrderWhereInput,
+): Promise<{ value: string; label: string }[]> {
+  const rows = await db.fulfillmentOrder.groupBy({
+    by: ["product"],
+    where: { AND: [where, { product: { not: null } }] },
+    _count: { _all: true },
+    orderBy: { _count: { product: "desc" } },
+    take: 300,
+  });
+
+  const byKey = new Map<string, { value: string; label: string }>();
+  for (const r of rows) {
+    const name = (r.product ?? "").replace(/\s+/g, " ").trim();
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (!byKey.has(key)) byKey.set(key, { value: name, label: name });
+  }
+  return [...byKey.values()].sort((a, b) => a.label.localeCompare(b.label));
 }

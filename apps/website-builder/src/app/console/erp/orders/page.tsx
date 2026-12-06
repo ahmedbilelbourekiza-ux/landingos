@@ -28,7 +28,7 @@ import { resolveOrderProducts } from "@/lib/erp/order-product";
 import { loadFakePercents } from "@/lib/erp/fake-orders";
 import { scopedWhere, seesWholeBook, mayTouchOrder } from "@/lib/erp/scope";
 import {
-  orderFilters, orderSort, orderFilterFields, orderRowFacts,
+  orderFilters, orderSort, orderFilterFields, orderRowFacts, orderProductChoices,
   ORDER_LIST_SELECT, ORDER_STATUSES, BULK_BOOK_LIMIT,
 } from "@/lib/erp/orders";
 import { ORDER_SORT_FIELDS } from "@/lib/erp/sort-fields";
@@ -100,7 +100,7 @@ export default async function ErpOrdersScreen({
 
   const {
     orders, total, members, carriers, confirmedCount, alertMinutes, flagged, notes,
-    followupOverdue, catalog: catalogByOrder, repeats, fakePercents,
+    followupOverdue, catalog: catalogByOrder, repeats, fakePercents, productChoices,
   } =
     await withTenant(session.auth!.tenantId, async (db) => {
     const total = await db.fulfillmentOrder.count({ where });
@@ -222,6 +222,10 @@ export default async function ErpOrdersScreen({
     confirmedCount: await db.fulfillmentOrder.count({
       where: exportWhere(session, params, "zr", undefined, brandW),
     }),
+    /* PF.1 — the product names the filter bar offers, from the orders this
+       person can see (their scope and the header's brand), not from the
+       other filters: picking "today" must not empty the product list. */
+    productChoices: await orderProductChoices(db, scopedWhere(session, {}, brandW)),
     };
 
     /* FO.3 — the fake percentage of the flagged orders on this page, so it
@@ -333,6 +337,7 @@ export default async function ErpOrdersScreen({
     t,
     statuses: statusChoices,
     members: managesBook ? memberOptions : undefined,
+    products: productChoices,
   });
 
   /* Whether the reader narrowed the list, so an empty table can say which of

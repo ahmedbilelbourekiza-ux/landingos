@@ -61,8 +61,16 @@ export function PreviewOrderForm({ preview }: { preview: PreviewState }) {
     (k) => config[k]?.visible,
   );
 
-  // Find the selected wilaya's delivery price from global settings
-  const shipping = deliveryPrices[Number(selectedWilaya)] ?? 0;
+  // Find the selected wilaya's delivery price from global settings.
+  //
+  // Free shipping is read from the EDITOR's state, not the server: the preview
+  // has to follow the switch the moment it is ticked, before any save. It used
+  // to ignore the switch entirely, so a merchant who turned free shipping on
+  // picked a wilaya in the preview and saw the company's price — and reasonably
+  // concluded free shipping did not work. (The live storefront always zeroed
+  // it, through `deliveryPricesFor`.)
+  const freeShipping = preview.shipping.freeShipping;
+  const shipping = freeShipping ? 0 : deliveryPrices[Number(selectedWilaya)] ?? 0;
 
   // Compute effective price (base + variant extras + shipping)
   // The first option of each group, priced by the shared rule: an own price
@@ -154,7 +162,11 @@ export function PreviewOrderForm({ preview }: { preview: PreviewState }) {
           <div className="flex justify-between">
             <span>{STOREFRONT_COPY.shippingLabel}</span>
             <span className="tabular-nums">
-              {shipping > 0 ? formatPrice(shipping, preview.pricing.currency) : "—"}
+              {freeShipping
+                ? STOREFRONT_COPY.freeShippingValue
+                : shipping > 0
+                  ? formatPrice(shipping, preview.pricing.currency)
+                  : "—"}
             </span>
           </div>
           <div className="flex justify-between border-t pt-0.5 font-medium text-foreground">

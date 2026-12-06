@@ -138,19 +138,24 @@ export function ShippingSection({
   }, [values, onPreviewChange]);
 
   const toggle = (key: keyof ShippingPreviewValues) => {
-    setValues((prev) => {
-      const next = { ...prev, [key]: !prev[key] };
-      // Blocked in the UI as well as the API: turning the last method off
-      // would leave a product no customer could order, and catching it on the
-      // click explains why instead of failing on save. `freeShipping` is not
-      // a method — free-of-charge is still delivered — so it never trips this.
-      if (!next.homeDeliveryEnabled && !next.stopDeskEnabled) {
-        setValidationError(t("builder.editor.oneMethodRequired"));
-        return prev;
-      }
-      setValidationError(null);
-      return next;
-    });
+    const next = { ...values, [key]: !values[key] };
+    // Blocked in the UI as well as the API: turning the last method off
+    // would leave a product no customer could order, and catching it on the
+    // click explains why instead of failing on save.
+    //
+    // `freeShipping` is not a method — free-of-charge is still delivered — so
+    // it is NEVER refused here. It used to run through the same check, which
+    // meant a page whose methods read as both-off could not switch free
+    // shipping on at all, and the merchant saw "pick a method" on the free
+    // shipping box. Decided outside the state updater so the error is set
+    // once, from the value on screen, not from inside a function React may
+    // call twice.
+    if (key !== "freeShipping" && !next.homeDeliveryEnabled && !next.stopDeskEnabled) {
+      setValidationError(t("builder.editor.oneMethodRequired"));
+      return;
+    }
+    setValidationError(null);
+    setValues(next);
     section.markDirty();
   };
 

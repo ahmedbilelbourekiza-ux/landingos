@@ -6,7 +6,7 @@ import type { LandingPageData } from "@/types/landing";
 // public route /l/[slug] renders from Prisma via toLandingPageData().
 // Fields not yet editable (seo, most of setting) use empty defaults rather
 // than mock data — no mock fallback anywhere.
-export function previewToLandingPage(preview: PreviewState): LandingPageData {
+export function previewToLandingPage(preview: PreviewState, landingId?: string): LandingPageData {
   const { general, pricing, images, variants, reviews, benefits, faq, orderForm } = preview;
 
   const media = [
@@ -31,6 +31,10 @@ export function previewToLandingPage(preview: PreviewState): LandingPageData {
 
   return {
     id: "preview",
+    // The real id, for the delivery quote only — see `previewQuote`.
+    ...(landingId
+      ? { previewQuote: { landingId, freeShipping: preview.shipping.freeShipping } }
+      : {}),
     title: general.title || "Untitled",
     slug: "preview",
     status: "PUBLISHED",

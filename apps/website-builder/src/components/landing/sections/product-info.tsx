@@ -63,6 +63,7 @@ export function ProductInfo({
           homeDeliveryEnabled={page.setting?.homeDeliveryEnabled ?? true}
           stopDeskEnabled={page.setting?.stopDeskEnabled ?? false}
           assurances={page.assurances}
+          previewQuote={page.previewQuote}
         />
       </div>
     </div>

@@ -96,6 +96,12 @@ export interface StorefrontStoreData {
 
 export interface LandingPageData {
   id: string;
+  /** Editor preview drawer only. `id` there is the placeholder "preview" so the
+   *  drawer's form can never place a real order; this carries the REAL page id
+   *  for the one read that needs it — the delivery quote — plus the editor's
+   *  free-shipping switch, so the drawer prices delivery as the live page will.
+   *  Absent on every public render. */
+  previewQuote?: { landingId: string; freeShipping: boolean };
   title: string;
   slug: string;
   status: LandingPageStatus;

@@ -209,6 +209,7 @@ export function EditWorkspace({
         onOpenChange={setPreviewDrawerOpen}
         preview={preview}
         store={store}
+        landingId={landingId}
       />
       <PublishDialog
         open={publishDialogOpen}

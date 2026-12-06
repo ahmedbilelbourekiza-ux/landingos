@@ -30,16 +30,19 @@ export function PreviewDrawer({
   onOpenChange,
   preview,
   store,
+  landingId,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   preview: PreviewState;
   store: StorefrontStoreData;
+  /** So the drawer quotes THIS product's delivery price, free shipping included. */
+  landingId?: string;
 }) {
   const t = useTranslations();
   const theme = useSelectedLandingTheme(preview.general.themeId);
 
-  const landingPage = previewToLandingPage(preview);
+  const landingPage = previewToLandingPage(preview, landingId);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>

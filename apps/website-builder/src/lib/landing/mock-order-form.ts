@@ -112,6 +112,10 @@ export const defaultOrderFormConfig: OrderFormConfig = {
  */
 export const STOREFRONT_COPY = {
   shippingLabel: "سعر التوصيل",
+  /* Shown instead of "0 DA" when delivery costs nothing (free shipping, or a
+   * zero price). A bare zero reads as a missing price; the word is the
+   * conversion lever the merchant switched on. */
+  freeShippingValue: "مجاني",
   totalLabel: "الإجمالي",
 } as const;
 
