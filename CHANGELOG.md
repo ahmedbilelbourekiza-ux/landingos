@@ -63,6 +63,11 @@ a phone profile, compared with the approved mockup.
 **Migration.** None (JSON fields). **Risk.** Low. `classic` is the default and
 renders exactly as before.
 
+**Follow-up, same day.** Checked live on a phone: the photo caption touched
+its frame and the footer icons sat on the text. The look's reset
+(`.bl h1 … .bl figure {margin:0;padding:0}`) outranked the classes that set
+spacing; it now uses `:where()`, so the spacing of the approved mockup applies.
+
 ---
 
 ## BS.6 — Brand website: the price reads right, uploads instead of links, and a background of your choice — 5 Dec 2026

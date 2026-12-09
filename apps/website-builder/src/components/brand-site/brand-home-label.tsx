@@ -39,7 +39,7 @@ const CSS = `
 .bl *{box-sizing:border-box}
 .bl img{display:block;max-width:100%}
 .bl a{color:inherit;text-decoration:none}
-.bl h1,.bl h2,.bl h3,.bl p,.bl ol,.bl ul,.bl figure{margin:0;padding:0}
+.bl :where(h1,h2,h3,p,ol,ul,figure){margin:0;padding:0}
 .bl-wrap{max-width:560px;margin:0 auto;padding:0 18px}
 .bl-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .bl-gold{background:linear-gradient(180deg,var(--bl-gold-hi) 0%,var(--bl-gold) 50%,var(--bl-gold-lo) 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
