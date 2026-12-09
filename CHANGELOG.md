@@ -10,6 +10,61 @@ touched, any **migration**, and any **risk**.
 
 ---
 
+## BS.7 — Brand website: the jar-label look — 9 Dec 2026
+
+**Why.** The owner of SELLIORA MIEL said the brand home did not look like his
+brand. His brand is the jar label: black, burgundy and gold, a round gold
+medallion with the M, a mountain line, Cinzel capitals, and one colour per
+honey. He approved a phone mockup in that style; this puts it on the live
+site as a look a brand can choose.
+
+**What changed.**
+- **A look per brand** (`site.style`): `classic` (the default, unchanged) or
+  `label`. Only a brand that picks `label` renders the new home
+  (`BrandHomeLabel`); every other brand and every landing page is untouched.
+- **The label home.** Slogan ribbon; sticky header with the medallion and the
+  name in Cinzel; the big medallion (`site.medallion`), name, heading, mountain
+  divider, text, up to 4 badges (`site.badges`, with line icons: leaf, drop,
+  flask, mountain; no star or cross shapes), order button and «شوف التحاليل».
+  A strip of honey medallions (when two or more lab rows have one) jumps to
+  each honey's lab card. Box cards in gold frames, text panels with corner
+  ornaments, lab cards in each honey's own colour with its label art
+  (`row.art`), big Cinzel numbers for sucrose and pollen, the lab paper,
+  the lab's verdict panel, the steps as a timeline, the FAQ and a footer with
+  the social icons. Server-rendered, no JavaScript (`<details>`, `:target`).
+- **Arabic lines with Latin in them.** Numbers and Latin words inside Arabic
+  text are isolated left-to-right (`<bdi>`): «5%» never «%5», «pH 4.77»,
+  «CODEX STAN 12-1981» kept whole on one line.
+- **Lab numbers** (`lib/brand-site/stat.ts`, `splitStat`): the first
+  percentage of a line becomes the big number; the words are kept as written.
+- **Fonts.** Cinzel from Google; El Messiri bundled with the app
+  (`components/brand-site/fonts/`, SIL OFL 1.1 with its licence) because
+  Turbopack's Google loader fails on that face ("next/font/google queries
+  have exactly one entry").
+- **Editor.** A look selector, a medallion upload, 4 badge fields, and per lab
+  row a medallion and a label-art upload (a link can be pasted).
+- **Safe reading.** A broken look, medallion or badge list drops only itself.
+
+**Files.** `components/brand-site/brand-home-label.tsx` (new),
+`components/brand-site/brand-home.tsx` (branches to it; `brandPrice` moved to
+`price.ts`, unchanged), `components/brand-site/font.ts`,
+`components/brand-site/fonts/` (new), `lib/brand-site/stat.ts` (new),
+`lib/brand-site/schema.ts`, `lib/brand-site/labels.ts`,
+`components/console/builder/brand-site-editor.tsx`, `packages/i18n` (ar/en/fr,
+10 strings), `test/brand-site.test.ts` (+5).
+
+**Verified.** tsc at the 276 errors already there before the change (none
+new). `next build` passes. brand-site 14/14, builder-brands 17/17 against the
+built app, builder-api + builder-sections + console-shell + hardening
+191/191, i18n 22/22. The label home rendered with react-dom/server from the
+real component with the brand's live content and screenshotted at 390 px on
+a phone profile, compared with the approved mockup.
+
+**Migration.** None (JSON fields). **Risk.** Low. `classic` is the default and
+renders exactly as before.
+
+---
+
 ## BS.6 — Brand website: the price reads right, uploads instead of links, and a background of your choice — 5 Dec 2026
 
 **Why.** The owner's live brand home showed the arugula box at «900 9 دج»

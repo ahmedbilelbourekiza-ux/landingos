@@ -84,6 +84,10 @@ const LabRow = z.object({
    * check the number against the paper instead of taking the brand's word.
    */
   images: z.array(imageUrl).max(6).default([]),
+  /** BS.7 — «label» look: this honey's round lid medallion (the strip of honeys under the top). */
+  medallion: imageUrl.optional(),
+  /** BS.7 — «label» look: the middle panel of this honey's jar label, shown at the top of its card. */
+  art: imageUrl.optional(),
 });
 
 /** A lab document that belongs to no single honey — a certificate, a summary. */
@@ -159,8 +163,23 @@ const CardStyle = z.object({
   subtitle: text(120).optional(),
 });
 
+/**
+ * BS.7 — the home page's look. `classic`: the BS.1–BS.6 page (cream paper
+ * sections between dark bands). `label`: the jar label itself — black, thin
+ * gold frames, the lid medallion as the top, each honey's lab card in its
+ * label colour. The label look draws its own backgrounds, so `background`
+ * and `heroImage` apply to the classic look only.
+ */
+export const BrandStyleSchema = z.enum(["classic", "label"]);
+const Badges = z.array(text(40)).max(4);
+
 export const BrandSiteSchema = z.object({
   theme: BrandThemeSchema.prefault({}),
+  style: BrandStyleSchema.default("classic"),
+  /** BS.7 — a round medallion image (the jar's lid sticker): the top, header and footer of the label look. */
+  medallion: imageUrl.optional(),
+  /** BS.7 — up to four short marks under the top's text, as printed on the box («طبيعي 100%»…). */
+  badges: Badges.default([]),
   /** Shown in the medallion when the brand has no logo image. */
   monogram: text(3).optional(),
   /** The line shown on EVERY page of the brand (top bar). */
@@ -214,12 +233,19 @@ export function parseBrandSite(raw: unknown): BrandSite | null {
   // BS.6 — a broken background or layout drops ITSELF, never the whole site.
   const bg = BrandBackgroundSchema.safeParse(r.background);
   const layout = z.enum(["card", "banner"]).safeParse(r.heroLayout);
+  // BS.7 — the same for the look, its medallion and its badges.
+  const style = BrandStyleSchema.safeParse(r.style);
+  const medallion = imageUrl.safeParse(r.medallion);
+  const badges = Badges.safeParse(r.badges);
   const rest = BrandSiteSchema.safeParse({
     ...r,
     sections: [],
     cards: [],
     background: bg.success ? bg.data : undefined,
     heroLayout: layout.success ? layout.data : undefined,
+    style: style.success ? style.data : undefined,
+    medallion: medallion.success ? medallion.data : undefined,
+    badges: badges.success ? badges.data : undefined,
   });
   if (!rest.success) {
     const theme = BrandThemeSchema.safeParse(r.theme ?? {});

@@ -740,6 +740,16 @@
       "bgPoster": "Photo fixe affichée pendant le chargement de la vidéo",
       "bgShade": "Assombrir (garde le texte lisible)",
       "bgVideoHint": "MP4 ou WebM, 30 Mo maximum. Les boucles courtes et sans son marchent le mieux (5 à 15 secondes) ; la vidéo joue sans son et en boucle.",
+      "style": "Style de la page",
+      "styleClassic": "Classique (sections claires entre des bandes sombres)",
+      "styleLabel": "Étiquette du pot (noir et or, chaque miel dans sa couleur)",
+      "styleHint": "Le style étiquette dessine son propre fond noir et or : les réglages Fond et Photo principale ne servent qu'au style classique.",
+      "medallion": "Médaillon rond (étiquette du couvercle)",
+      "medallionHint": "Style étiquette : affiché en grand en haut, dans l'en-tête et le pied de page.",
+      "badges": "Mention",
+      "badgesHint": "Style étiquette : jusqu'à quatre courtes mentions sous le texte du haut, comme sur la boîte.",
+      "labMedallion": "Style étiquette : médaillon rond de ce miel",
+      "labArt": "Style étiquette : panneau d'étiquette de ce miel (haut de sa carte)",
       "uploadFailed": "La photo n'a pas pu être téléversée."
     }
   },

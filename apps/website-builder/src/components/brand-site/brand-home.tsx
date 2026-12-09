@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { formatMoney, type Locale } from "@landingos/i18n";
+import type { Locale } from "@landingos/i18n";
 
 import {
   parseBrandSite,
@@ -9,7 +9,9 @@ import {
   type BrandSite,
 } from "@/lib/brand-site/schema";
 import type { StorefrontBrand } from "@/lib/storefront/brand";
-import { brandCairo, BRAND_CAIRO_STACK } from "./font";
+import { brandCairo, brandCinzel, brandMessiri, BRAND_CAIRO_STACK } from "./font";
+import { brandPrice } from "./price";
+import { BrandHomeLabel } from "./brand-home-label";
 
 /* =============================================================================
  * BS.1 — a brand's home page: the brand's own website, nothing else.
@@ -38,18 +40,6 @@ export interface BrandHomeProduct {
   currency: string;
   href: string;
   image: { url: string; altText: string | null } | null;
-}
-
-/** «8 900 دج» — whole dinars, the way the jars and the ads write a price.
- *  Other currencies keep the platform's formatter. */
-function brandPrice(price: unknown, currency: string, locale: Locale): string {
-  if (currency !== "DZD") return formatMoney(String(price), locale, currency);
-  const n = Math.round(Number(price));
-  // BS.6 — the number is ISOLATED left-to-right (U+2066 … U+2069). Inside an
-  // Arabic line, «9 900» is two numbers split by a space, and the browser laid
-  // them out right to left: the live card read «900 9 دج».
-  const grouped = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 }).format(n).replace(/[\u202f\u00a0]/g, " ");
-  return `\u2066${grouped}\u2069 دج`;
 }
 
 /* ---------------------------------------------------------------- ornaments */
@@ -676,6 +666,19 @@ export function BrandHome({
   homeHref: string;
 }) {
   const site = brand.site ?? parseBrandSite({})!;
+  // BS.7 — the «label» look is its own page; the classic one below is untouched.
+  if (site.style === "label") {
+    return (
+      <BrandHomeLabel
+        brand={brand}
+        site={site}
+        products={products}
+        locale={locale}
+        homeHref={homeHref}
+        fontClass={`${brandCairo.variable} ${brandCinzel.variable} ${brandMessiri.variable}`}
+      />
+    );
+  }
   const t = site.theme;
   // A site with no sections still shows its products — the minimum a brand
   // home owes a shopper.

@@ -101,3 +101,64 @@ describe('BS.4 lab report photographs', () => {
     assert.deepEqual((site.sections[0] as any).documents, [{ url: '/uploads/t/r.webp', caption: 'تقرير N° 1234' }]);
   });
 });
+
+/* -----------------------------------------------------------------------------
+ * BS.7 — the «label» look: a brand can wear its jar label as its home page.
+ * Brands that never chose stay classic; a broken look setting drops itself.
+ * -------------------------------------------------------------------------- */
+
+const { splitStat } = await import('../src/lib/brand-site/stat.ts');
+
+describe('BS.7 label look', () => {
+  test('a site that never chose a look is classic, with no badges or medallion', () => {
+    const site = parseBrandSite({});
+    assert.equal(site!.style, 'classic');
+    assert.deepEqual(site!.badges, []);
+    assert.equal(site!.medallion, undefined);
+  });
+
+  test('the label look keeps its medallion, badges and each honey\'s art', () => {
+    const site = parseBrandSite({
+      style: 'label',
+      medallion: '/uploads/t/m.webp',
+      badges: ['طبيعي 100%', 'أصيل', 'بدون إضافات'],
+      sections: [{ type: 'lab', rows: [{ name: 'عسل السدر', color: '#5A1420', medallion: '/uploads/t/s.webp', art: '/uploads/t/a.webp' }] }],
+    });
+    assert.equal(site!.style, 'label');
+    assert.equal(site!.medallion, '/uploads/t/m.webp');
+    assert.equal(site!.badges.length, 3);
+    const lab = site!.sections[0] as { rows: Array<{ medallion?: string; art?: string }> };
+    assert.equal(lab.rows[0].medallion, '/uploads/t/s.webp');
+    assert.equal(lab.rows[0].art, '/uploads/t/a.webp');
+  });
+
+  test('a broken look, medallion or badge list drops itself, not the site', () => {
+    const site = parseBrandSite({
+      style: 'neon',
+      medallion: 'javascript:alert(1)',
+      badges: ['a', 'b', 'c', 'd', 'e'],
+      slogan: 'دايمن شوف التحاليل قبل ما تشري',
+      sections: [{ type: 'faq', items: [{ q: 'كيفاش نخلص؟', a: 'الدفع عند الاستلام.' }] }],
+    });
+    assert.equal(site!.style, 'classic');
+    assert.equal(site!.medallion, undefined);
+    assert.deepEqual(site!.badges, []);
+    assert.equal(site!.slogan, 'دايمن شوف التحاليل قبل ما تشري');
+    assert.equal(site!.sections.length, 1);
+  });
+
+  test('the write path refuses a medallion that is not a web address or an upload', () => {
+    assert.equal(BrandSiteSchema.safeParse({ medallion: 'javascript:alert(1)' }).success, false);
+    assert.equal(BrandSiteSchema.safeParse({ sections: [{ type: 'lab', rows: [{ name: 'x', art: 'data:x' }] }] }).success, false);
+    assert.equal(BrandSiteSchema.safeParse({ style: 'label', medallion: '/uploads/t/m.webp' }).success, true);
+  });
+
+  test('a lab line splits into its headline number and the rest, words untouched', () => {
+    assert.deepEqual(splitStat('السكروز 3.22%، والحد أقل من 5%', 'السكروز'), { big: '3.22%', rest: 'والحد أقل من 5%' });
+    assert.deepEqual(splitStat('Citrus (زهر البرتقال) 75%'), { big: '75%', rest: 'Citrus (زهر البرتقال)' });
+    assert.deepEqual(splitStat('ما فيهش حبوب طلع خاصة، وهذا عادي في عسل الندوة'), {
+      big: null,
+      rest: 'ما فيهش حبوب طلع خاصة، وهذا عادي في عسل الندوة',
+    });
+  });
+});

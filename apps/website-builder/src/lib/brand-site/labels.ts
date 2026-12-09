@@ -20,6 +20,9 @@ export const BRAND_SITE_LABEL_KEYS = [
   "background", "backgroundHint", "bgKind", "bgDefault", "bgColor", "bgGradient", "bgImage", "bgVideo",
   "bgScope", "bgScopeHero", "bgScopePage", "bgColors", "bgAddColor", "bgAngle", "bgFlow", "bgPoster",
   "bgShade", "bgVideoHint",
+  // BS.7 — the «label» look.
+  "style", "styleClassic", "styleLabel", "styleHint", "medallion", "medallionHint", "badges", "badgesHint",
+  "labMedallion", "labArt",
 ] as const;
 export type BrandSiteLabels = Record<(typeof BRAND_SITE_LABEL_KEYS)[number], string>;
 

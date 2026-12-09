@@ -29,6 +29,8 @@ const EMPTY_SITE: BrandSite = {
     cream: "#F6EEDC", ink: "#141110", font: "cairo",
   },
   heroLayout: "card",
+  style: "classic",
+  badges: [],
   sections: [{ type: "products" }],
   cards: [],
   socials: {},
@@ -166,7 +168,12 @@ export function BrandSiteEditor({
       name: name.trim(),
       logo: logo.trim() || null,
       description: description.trim() || null,
-      site: clean({ ...site, cards: cardRows.filter((c) => c.color || c.subtitle || site.cards.some((x) => x.slug === c.slug)) }),
+      site: clean({
+        ...site,
+        // BS.7 — empty badge boxes are not badges.
+        badges: (site.badges ?? []).map((b) => b.trim()).filter(Boolean),
+        cards: cardRows.filter((c) => c.color || c.subtitle || site.cards.some((x) => x.slug === c.slug)),
+      }),
     };
     const { ok } = await run("PATCH", `/api/builder/brands/${brand.id}`, body);
     if (ok) {
@@ -245,6 +252,20 @@ export function BrandSiteEditor({
       </Box>
 
       <Box title={L.look}>
+        {/* BS.7 — the whole page's look: classic, or the jar label itself. */}
+        <label className="flex max-w-md flex-col gap-1 text-xs text-muted-foreground">
+          {L.style}
+          <select
+            className={select}
+            value={site.style ?? "classic"}
+            onChange={(e) => patch({ style: e.target.value as BrandSite["style"] })}
+            data-testid="brand-style"
+          >
+            <option value="classic">{L.styleClassic}</option>
+            <option value="label">{L.styleLabel}</option>
+          </select>
+        </label>
+        <p className={hint}>{L.styleHint}</p>
         <div className="grid gap-3 sm:grid-cols-3">
           <Color label={L.base} value={site.theme.base} onChange={(v) => theme("base", v)} />
           <Color label={L.deep} value={site.theme.deep} onChange={(v) => theme("deep", v)} />
@@ -276,6 +297,31 @@ export function BrandSiteEditor({
           size="lg"
           testId="brand-hero-image"
         />
+        {/* BS.7 — the label look's top: the lid medallion and the box's marks. */}
+        <ImageInput
+          endpoint="/api/builder/upload"
+          value={site.medallion ?? ""}
+          onChange={(v) => patch({ medallion: v })}
+          s={media(L.medallion)}
+          testId="brand-medallion"
+        />
+        <p className={hint}>{L.medallionHint}</p>
+        <div className="grid gap-3 sm:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => (
+            <Text
+              key={i}
+              label={`${L.badges} ${i + 1}`}
+              value={site.badges?.[i]}
+              onChange={(v) => {
+                const next = [...(site.badges ?? [])];
+                while (next.length <= i) next.push("");
+                next[i] = v.slice(0, 40);
+                patch({ badges: next });
+              }}
+            />
+          ))}
+        </div>
+        <p className={hint}>{L.badgesHint}</p>
         <label className="flex max-w-md flex-col gap-1 text-xs text-muted-foreground">
           {L.heroLayout}
           <select
@@ -618,6 +664,19 @@ function SectionFields({ section: s, onChange, L }: { section: BrandSection; onC
                 <Text label={L.labSugar} value={r.sugar} onChange={(v) => set({ ...r, sugar: v })} />
                 <Text label={L.labPollen} value={r.pollen} onChange={(v) => set({ ...r, pollen: v })} />
                 <Text label={L.labExtra} value={r.extra} onChange={(v) => set({ ...r, extra: v })} />
+                {/* BS.7 — the label look: this honey's medallion and label panel. */}
+                <ImageInput
+                  endpoint="/api/builder/upload"
+                  value={r.medallion ?? ""}
+                  onChange={(v) => set({ ...r, medallion: v })}
+                  s={{ label: L.labMedallion, upload: L.upload, uploading: L.uploading, remove: L.remove, urlHint: L.urlHint, failed: L.uploadFailed }}
+                />
+                <ImageInput
+                  endpoint="/api/builder/upload"
+                  value={r.art ?? ""}
+                  onChange={(v) => set({ ...r, art: v })}
+                  s={{ label: L.labArt, upload: L.upload, uploading: L.uploading, remove: L.remove, urlHint: L.urlHint, failed: L.uploadFailed }}
+                />
                 <div className="sm:col-span-2">
                   <Photos
                     L={L}
