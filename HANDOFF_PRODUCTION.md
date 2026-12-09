@@ -15,6 +15,20 @@ remain the deep references.
 
 ## 1. CURRENT PRODUCTION STATE
 
+> ### ✅ BS.7 IS LIVE (9–10 Dec 2026) — brand website «label» look; SELLIORA MIEL switched to it
+>
+> **`origin/main` = `8dd9178`** (`f3d4f66..8dd9178`: BS.7 `51a1cc4`, live
+> 23:00 UTC 9 Dec, plus the spacing fix `8dd9178`). **No migration** (JSON
+> fields on `Brand.site`). Other brands stay `classic` (the default) and render
+> as before. SELLIORA MIEL's site was switched with one PATCH from the owner's
+> console session: `style: label`, `medallion`, `badges`, `heroTitle`, and per
+> lab row `medallion` + `art` (10 webp uploaded via `/api/builder/upload`).
+> Backup of the site JSON before the switch, and the way back (set the look to
+> «classic» in the editor): `D:/Users/HP/video edinting/selliora miel/brand
+> designes/website redesign/backup_site_before_label_2026-12-09.json`.
+> **Verified:** `/`, `/cresson-miel`, `/mieldoronge` 200; the home renders the
+> label look at 390 px with no broken image and no sideways scroll.
+
 > ### ✅ CAPI.2 IS LIVE (24 Oct 2026, 15:23:28 UTC) — server events name the page the shopper saw on a custom domain; one PageView per page
 >
 > **`origin/main` = `35cf03b`** (`e372c13..35cf03b`: the CAPI.2 commit plus
