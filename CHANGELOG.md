@@ -1076,6 +1076,23 @@ lists.
 > **Still owed before this ships:** the production migration (unapplied,
 > preview unchanged), the merchant UI to create an offer, the storefront
 > rendering to accept one, and Bilel's second-delivery-fee decision.
+>
+> **✔ 15 Dec 2026 — rebased onto `main` (`2fee5cb`) and the ONE-PARCEL gap
+> closed.** A `SAME_ORDER` offer reached `FulfillmentOrder.lineItems` and the
+> order's `price`, but every text reader of an order read only `product`: the
+> courier booking (`shipments.ts`), all four export files and the order page.
+> Measured on dev before the fix: a 5,000 + 400 DA order booked and exported as
+> "Miel Sidr" for 5400, so the label named one item and the courier collected
+> for two. Now `lib/erp/parcel-contents.ts` reads the offer-marked entries once
+> and all three name them: "Miel Sidr + Cuillère en bois" on the label and in
+> the files, "Also in this parcel:" on the order page (en/fr/ar). Orders
+> without an offer, and channel imports (no `offerId`), read exactly as before.
+> Tests: `test/erp/parcel-contents.test.ts` NEW 10/0 (dev DB, no server; failed
+> 5/10 before the fix); offers 13/0; i18n 22/0; tsc unchanged. Rebase conflict
+> was the checkout route only (main's variant prices, fake score and repeat
+> grouping kept; `offerLines` added). The route-level suites
+> (offer-fulfilment, storefront, export, delivery) still need a rerun on a
+> build with this schema before deploy.
 
 The record below describes what was built and is kept for whoever resumes it.
 

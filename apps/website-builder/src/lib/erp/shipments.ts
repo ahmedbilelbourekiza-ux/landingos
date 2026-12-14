@@ -15,6 +15,7 @@ import {
 } from "./carriers";
 import { syncClientFromOrder } from "./clients";
 import { syncProductStatsFromOrder } from "./product-stats";
+import { withParcelExtras } from "./parcel-contents";
 import { raiseFollowupTask } from "./followup";
 import { notifyDeliveryUpdate, notifyFollowupRaised, notifyShipmentFailed } from "./notify";
 import { readSettings } from "./settings";
@@ -131,6 +132,8 @@ export async function planShipment(
       id: true, reference: true, carrierCode: true, salesChannelId: true,
       client: true, phone: true, wilaya: true, commune: true,
       product: true, quantity: true, price: true,
+      // OFF.1 — the ride-along offers, so the label names what `price` collects.
+      lineItems: true,
       shippingNote: true, note: true, expressDelivery: true,
     },
   });
@@ -206,7 +209,10 @@ export async function planShipment(
         // The delivery instruction, then the general note. Both are free text a
         // courier reads at the door.
         address: order.shippingNote || order.note || "",
-        product: order.product,
+        // OFF.1 — "Product + Offer": a SAME_ORDER offer is in this box and in
+        // `price`, so the courier's label must name it or the parcel is packed
+        // without it and the customer pays for nothing.
+        product: withParcelExtras(order.product, order.lineItems),
         quantity: Number(order.quantity) || 1,
         // As a STRING, all the way to the wire. M-06 made these `numeric`; a
         // JS double on the way to a carrier that collects cash gives that back.

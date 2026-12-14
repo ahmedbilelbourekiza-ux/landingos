@@ -4,6 +4,7 @@ import type { Prisma, TenantDb } from "@landingos/db";
 
 import { scopedWhere } from "./scope";
 import { orderFilters } from "./orders";
+import { withParcelExtras } from "./parcel-contents";
 import type { ConsoleSession } from "@/lib/console/session";
 
 /* =============================================================================
@@ -153,6 +154,8 @@ const EXPORT_SELECT = {
   client: true, phone: true, phoneNormalized: true,
   wilaya: true, commune: true,
   product: true, productVariant: true, quantity: true, price: true,
+  // OFF.1 — the ride-along offers, named beside the product they ship with.
+  lineItems: true,
   status: true, agentUserId: true,
   carrierCode: true, deliveryStatus: true, trackingNumber: true,
   shippingNote: true, note: true,
@@ -175,7 +178,10 @@ const localPhone = (order: ExportOrder) => order.phoneNormalized || order.phone 
 
 /** `Product - Variant`, the way the ERP wrote it into every carrier file. */
 const productLabel = (order: ExportOrder) =>
-  order.productVariant ? `${order.product ?? ""} - ${order.productVariant}` : (order.product ?? "");
+  withParcelExtras(
+    order.productVariant ? `${order.product ?? ""} - ${order.productVariant}` : (order.product ?? ""),
+    order.lineItems,
+  ) ?? "";
 
 /** The courier's instruction, then the general note — the ERP's own precedence. */
 const deliveryNote = (order: ExportOrder) => order.shippingNote || order.note || "";
@@ -245,7 +251,9 @@ function buildSheet(format: ExportFormat, orders: readonly ExportOrder[], ctx: E
             // key. A cuid in a spreadsheet column named ID is not an id anybody
             // can use.
             o.reference ?? o.externalName ?? o.id,
-            o.client ?? "", o.phone ?? "", o.product ?? "", o.productVariant ?? "",
+            // OFF.1 — the product cell names any ride-along offer: `Price`
+            // includes it, so a row reading only the product would not sum.
+            o.client ?? "", o.phone ?? "", withParcelExtras(o.product, o.lineItems) ?? "", o.productVariant ?? "",
             o.quantity ?? 1, money(o.price), o.wilaya ?? "",
             o.agentUserId ? (ctx.agentNames.get(o.agentUserId) ?? "") : "",
             // The status KEY, not a label. It is the same vocabulary the filter

@@ -897,7 +897,8 @@
       "audit": "Who changed what",
       "auditEmpty": "Nothing has been recorded for this order yet.",
       "unknownVariant": "This variant is not in the catalogue — the level shown is the product's total.",
-      "noCatalogMatch": "No catalogue product matches this line, so stock and revenue counters do not move for it."
+      "noCatalogMatch": "No catalogue product matches this line, so stock and revenue counters do not move for it.",
+      "parcelExtras": "Also in this parcel:"
     },
     "clients": {
       "title": "Customers",

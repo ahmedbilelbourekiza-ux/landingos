@@ -897,7 +897,8 @@
       "audit": "Qui a changé quoi",
       "auditEmpty": "Rien n’a encore été enregistré pour cette commande.",
       "unknownVariant": "Cette variante n’est pas au catalogue — le niveau affiché est le total du produit.",
-      "noCatalogMatch": "Aucun produit du catalogue ne correspond à cette ligne : ni le stock ni les compteurs de revenu ne bougent."
+      "noCatalogMatch": "Aucun produit du catalogue ne correspond à cette ligne : ni le stock ni les compteurs de revenu ne bougent.",
+      "parcelExtras": "Aussi dans ce colis :"
     },
     "clients": {
       "title": "Clients",

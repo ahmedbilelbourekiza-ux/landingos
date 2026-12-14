@@ -25,6 +25,7 @@ import { StockChip } from "@/components/console/erp/stock-chip";
 import { stockLabels } from "@/lib/console/erp-strings";
 import { mayTouchOrder, seesWholeBook } from "@/lib/erp/scope";
 import { resolveOrderProduct } from "@/lib/erp/order-product";
+import { parcelExtras, extraLabel } from "@/lib/erp/parcel-contents";
 import { CALL_RESULTS, NOTE_TYPES, ORDER_STATUSES } from "@/lib/erp/orders";
 import { loadFakePercents } from "@/lib/erp/fake-orders";
 import { FakePercentBadge } from "@/components/console/erp/fake-percent-badge";
@@ -80,6 +81,8 @@ export default async function ErpOrderDetail({
         id: true, reference: true, client: true, phone: true,
         wilaya: true, commune: true, city: true,
         product: true, productVariant: true, quantity: true,
+        // OFF.1 — the ride-along offers in this parcel, named under the product.
+        lineItems: true,
         price: true, status: true, classification: true,
         agentUserId: true, followupUserId: true,
         note: true, managerNote: true, source: true,
@@ -487,6 +490,16 @@ export default async function ErpOrderDetail({
                   catalogue row — or matches two (AUDIT.3) — moves no counters
                   and reserves no stock, and until now the only evidence was a
                   figure that never changed. */}
+              {/* OFF.1 — a SAME_ORDER offer is in this parcel and in the
+                  price. The agent confirms by reading this card, so it has to
+                  say so, or the customer is confirmed for one item and
+                  charged for two. */}
+              {parcelExtras(order.lineItems).length > 0 && (
+                <p className="mt-1.5 text-sm" data-testid="order-parcel-extras">
+                  <span className="text-muted-foreground">{t("erp.order.parcelExtras")} </span>
+                  {parcelExtras(order.lineItems).map(extraLabel).join(" · ")}
+                </p>
+              )}
               {!catalog && order.product && (
                 <p className="mt-1.5 text-2xs text-muted-foreground">
                   {t("erp.order.noCatalogMatch")}
