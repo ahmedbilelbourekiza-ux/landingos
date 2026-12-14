@@ -34,7 +34,7 @@ line in Render's log, read only when a merchant telephoned.
 **To switch on (operator, after deploy):** set `ALERT_WEBHOOK_URL` on the
 Render service. Without it, only the `[alert]` log lines are added.
 
-**Tests.** `test/ops-alerts.test.ts` NEW 7/0 (local webhook stub, no DB).
+**Tests.** `test/ops-alerts.test.ts` NEW 8/0 (local webhook stub, no DB). Live check on a production build (port 3001, unreachable DB, local webhook): a failing checkout and a failing page each produced one `[alert]` log line and one webhook message.
 
 ---
 

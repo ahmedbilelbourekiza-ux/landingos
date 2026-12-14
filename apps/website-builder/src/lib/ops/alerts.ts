@@ -51,6 +51,10 @@ const scrub = (text: string): string =>
 const stripQuery = (route: string | undefined): string | undefined =>
   route?.split("?")[0];
 
+/** The first non-empty line (Prisma's init errors start with a blank one). */
+const firstLine = (text: string): string =>
+  text.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
+
 /** First line of the message and the error's class. */
 function describe(error: unknown): { kind: string; message: string; at: string | null } {
   if (error instanceof Error) {
@@ -62,11 +66,11 @@ function describe(error: unknown): { kind: string; message: string; at: string |
     const code = (error as { code?: unknown }).code;
     return {
       kind: typeof code === "string" ? `${error.name} ${code}` : error.name,
-      message: scrub((error.message || "").split("\n")[0] ?? ""),
+      message: scrub(firstLine(error.message || "")),
       at: at ? at.slice(0, 200) : null,
     };
   }
-  return { kind: typeof error, message: scrub(String(error).split("\n")[0] ?? ""), at: null };
+  return { kind: typeof error, message: scrub(firstLine(String(error))), at: null };
 }
 
 /** Exposed for the tests: decide whether this fingerprint may be sent now. */

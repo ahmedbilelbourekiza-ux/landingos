@@ -98,6 +98,12 @@ describe('OPS.1 — reportError', () => {
     assert.ok(logged.some((l) => l.includes('webhook post failed')));
   });
 
+  test('a message starting with a blank line reports its first real line', async () => {
+    reportError(new Error('\n  Can\'t reach database server at host:5432\n more'), { where: 'api' });
+    await waitFor(1);
+    assert.match(JSON.parse(received[0]).text, /Error: Can't reach database server/);
+  });
+
   test('a thrown non-Error is reported too', async () => {
     reportError('plain string', { where: 'checkout' });
     await waitFor(1);
