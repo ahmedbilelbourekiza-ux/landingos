@@ -8,6 +8,7 @@ import { JOBS, runJob } from "@/lib/erp/jobs";
 import { hasProduct } from "@/lib/erp/from-sale";
 import { pruneNotifications } from "@/lib/platform/notifications";
 import { pruneExpiredVisits } from "@/lib/storefront/visit-retention";
+import { reportError } from "@/lib/ops/alerts";
 
 /** How many notifications a tenant keeps. The ERP's `NOTIFICATION_RETENTION`. */
 const RETENTION = Math.max(100, Number(process.env.NOTIFICATION_RETENTION) || 5000);
@@ -144,7 +145,9 @@ export async function POST(req: NextRequest) {
         results.push({ tenantId: tenant.id, job, ok: true });
       } catch (error) {
         // Logged with the tenant, and the pass continues.
-        console.error(`[worker] ${job} failed for ${tenant.id}`, error);
+        // OPS.1 — reported to the operator too: a job that fails every tick
+        // (tracking poll, webhook delivery) is otherwise silent for days.
+        reportError(error, { where: `worker ${job}`, tenantId: tenant.id });
         results.push({ tenantId: tenant.id, job, ok: false });
       }
     }

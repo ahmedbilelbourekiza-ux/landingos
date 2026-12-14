@@ -27,6 +27,8 @@ import {
 import { checkoutMessage, type CheckoutErrorCode } from "@/lib/storefront/checkout-messages";
 import { scoreFakeOrder, loadDevicePriors, NOT_SCORED, type FakeVerdict } from "@/lib/erp/fake-score";
 import { repeatKeyOf, groupRepeat } from "@/lib/erp/repeat-orders";
+// OPS.1 — a failed checkout is the costliest error there is: tell the operator.
+import { reportError } from "@/lib/ops/alerts";
 
 export const dynamic = "force-dynamic";
 
@@ -622,7 +624,7 @@ export async function POST(
       // Not our constraint. Fall through.
     }
 
-    console.error("[storefront] checkout failed", error);
+    reportError(error, { where: "checkout", route: `POST /api/storefront/${tenant.slug}/orders`, tenantId: tenant.id });
     return fail(500, "INTERNAL_ERROR", tenant.locale);
   }
 }

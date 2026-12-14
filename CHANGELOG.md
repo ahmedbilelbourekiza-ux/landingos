@@ -10,6 +10,34 @@ touched, any **migration**, and any **risk**.
 
 ---
 
+## OPS.1 — server errors reach the operator, not only the log
+
+**Branch `ops/error-alerts`, NOT DEPLOYED. Zero migrations. One OPTIONAL env var.**
+
+**Why.** Before opening to other merchants: a 500 was one `console.error`
+line in Render's log, read only when a merchant telephoned.
+
+**What.**
+- `lib/ops/alerts.ts` — `reportError(error, {where, route, tenantId})`:
+  always one `[alert] {json}` line in the log (searchable in Render), and
+  when `ALERT_WEBHOOK_URL` is set, a short message to it (a Telegram bot
+  `sendMessage?chat_id=…` URL, or a Slack/Discord incoming webhook). Same
+  error at most once per 10 min (repeats counted), 30 messages/hour cap,
+  4s fire-and-forget, never throws. Sends the path (no query), the error
+  class and first line (phone-like digits masked, 300 chars) and our
+  source line. Never bodies, headers, names, phones or addresses.
+- Wired into: the console API wrapper (`lib/api/route.ts`, 500s and
+  after-commit failures), the storefront checkout's 500, the worker tick's
+  per-job failures, and `src/instrumentation.ts` (`onRequestError`) for
+  anything that escapes every handler (pages, other routes).
+
+**To switch on (operator, after deploy):** set `ALERT_WEBHOOK_URL` on the
+Render service. Without it, only the `[alert]` log lines are added.
+
+**Tests.** `test/ops-alerts.test.ts` NEW 7/0 (local webhook stub, no DB).
+
+---
+
 ## MCP.1 — LandingOS as an MCP server: Claude can read a store's numbers
 
 **Branch `feat/mcp-server`, NOT DEPLOYED. Zero migrations, no env change for the app.**

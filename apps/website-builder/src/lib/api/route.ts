@@ -5,6 +5,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { withTenant, type TenantDb } from "@landingos/db";
 import { can } from "@landingos/auth";
 import { getConsoleSession, type ConsoleSession } from "@/lib/console/session";
+import { reportError } from "@/lib/ops/alerts";
 
 /* =============================================================================
  * The one abstraction Phase 4.4 introduces.
@@ -139,7 +140,12 @@ export function tenantRoute<P = Record<string, never>>(
         } catch (error) {
           // Logged, never rethrown: what was committed happened, and turning it
           // into a 500 would tell the caller their confirmed call was not saved.
-          console.error(`[api] after-commit ${req.method} ${new URL(req.url).pathname}`, error);
+          // OPS.1 — logged AND reported to the operator.
+          reportError(error, {
+            where: "after-commit",
+            route: `${req.method} ${new URL(req.url).pathname}`,
+            tenantId: session.auth.tenantId,
+          });
         }
       }
 
@@ -147,7 +153,12 @@ export function tenantRoute<P = Record<string, never>>(
     } catch (error) {
       // A thrown handler must not leak a stack trace or a SQL fragment to the
       // client. The detail goes to the log, where it is useful.
-      console.error(`[api] ${req.method} ${new URL(req.url).pathname}`, error);
+      // OPS.1 — `reportError` writes the log line AND alerts the operator.
+      reportError(error, {
+        where: "api",
+        route: `${req.method} ${new URL(req.url).pathname}`,
+        tenantId: session.auth.tenantId,
+      });
       return apiError(500, "INTERNAL_ERROR", "Something went wrong.");
     }
   };
