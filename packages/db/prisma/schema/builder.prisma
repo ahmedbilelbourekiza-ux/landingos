@@ -593,6 +593,21 @@ model LandingOffer {
   /** Where the accepted offer goes — see the header. */
   fulfilment LandingOfferFulfilment @default(SAME_ORDER)
 
+  /* The SECOND delivery fee, per offer — the product owner's decision of
+   * 15 Dec 2026. Read only when `fulfilment` is OWN_ORDER (a separate parcel
+   * is a separate shipment, and the courier charges for it); a SAME_ORDER
+   * offer rides in the main parcel and never adds a fee, and the API stores
+   * null there.
+   *
+   *   null      the same fee the checkout quotes for the main order (the
+   *             customer's wilaya and method) — the default.
+   *   a number  this fixed fee for this offer's parcel. 0 = the merchant
+   *             absorbs it.
+   *
+   * The resolved figure is snapshotted onto the order line (`deliveryFee`),
+   * so changing it later never rewrites a bill. */
+  ownParcelDeliveryFee Decimal?
+
   isActive     Boolean @default(true)
   displayOrder Int     @default(0)
 
@@ -637,14 +652,17 @@ model SalesOrder {
    * of every order ever taken to add a feature to new ones — so the primary
    * line stays exactly where it is and accepted offers are ADDITIONAL lines.
    *
-   * `[{offerId, title, price, quantity, fulfilment}]`, priced server-side from
+   * `[{offerId, title, price, quantity, fulfilment, targetPageId,
+   * deliveryFee}]`, priced server-side from
    * the offer row like everything else here: the body says what was accepted,
    * never what it costs. Empty for every order that predates OFF.1 and for
    * every page selling no offers, which is the same "nothing extra" either
    * way.
    *
    * `totalPrice` INCLUDES these. A total that did not would be a number no
-   * screen could use.
+   * screen could use. And `shippingPrice` includes each separate parcel's
+   * `deliveryFee`, so `productPrice × quantity + Σ offer prices +
+   * shippingPrice = totalPrice` holds for every order.
    */
   offerLines Json @default("[]")
 

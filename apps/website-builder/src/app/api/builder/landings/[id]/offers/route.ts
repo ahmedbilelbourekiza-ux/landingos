@@ -37,6 +37,9 @@ const Item = z.object({
   compareAtPrice: z.coerce.number().min(0).optional().nullable(),
   /** The merchant's per-offer choice — one parcel, or its own order. */
   fulfilment: z.enum(["SAME_ORDER", "OWN_ORDER"]).default("SAME_ORDER"),
+  /* The separate parcel's delivery fee (OWN_ORDER only). Omitted/null = the
+   * same fee as the main order; a number = that fixed fee, 0 included. */
+  ownParcelDeliveryFee: z.coerce.number().min(0).max(1_000_000).optional().nullable(),
   isActive: z.boolean().default(true),
 });
 
@@ -103,6 +106,11 @@ export const PUT = landingWriteRoute<Params>(
       price: item.price,
       compareAtPrice: item.compareAtPrice ?? null,
       fulfilment: item.fulfilment,
+      /* Same parcel, no extra fee — so nothing is stored that could later be
+       * misread as one. A merchant toggling an offer back to SAME_ORDER loses
+       * the figure rather than keeping a dormant charge on the row. */
+      ownParcelDeliveryFee:
+        item.fulfilment === "OWN_ORDER" ? (item.ownParcelDeliveryFee ?? null) : null,
       isActive: item.isActive,
       // Array order IS display order, as every other owned collection here.
       displayOrder: index,

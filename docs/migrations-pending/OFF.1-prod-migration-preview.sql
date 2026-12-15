@@ -11,6 +11,9 @@
 -- would rewrite the meaning of every order ever taken in order to add a
 -- feature to new ones. The primary line stays; accepted offers are additional.
 --
+-- 15 Dec 2026: `ownParcelDeliveryFee` (nullable, no default) added to the
+-- table below — the per-offer second delivery fee. Additive like the rest.
+--
 -- WARNING: THIS ONE ADDS A TABLE, so it also adds a POLICY. `LandingOffer`
 -- carries a `tenantId` and must be covered before it holds a single row. The
 -- statements below are exactly what `scripts/apply-rls.ts` emits for a scoped
@@ -46,6 +49,7 @@ CREATE TABLE "LandingOffer" (
     "price" DECIMAL(65,30) NOT NULL,
     "compareAtPrice" DECIMAL(65,30),
     "fulfilment" "LandingOfferFulfilment" NOT NULL DEFAULT 'SAME_ORDER',
+    "ownParcelDeliveryFee" DECIMAL(65,30),
     "isActive" BOOLEAN NOT NULL DEFAULT true,
     "displayOrder" INTEGER NOT NULL DEFAULT 0,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,

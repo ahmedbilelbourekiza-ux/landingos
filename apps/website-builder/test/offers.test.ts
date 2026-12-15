@@ -8,6 +8,8 @@ import {
   sameParcelLines,
   ownOrderLines,
   ownOrderTotal,
+  ownOrderDeliveryTotal,
+  ownParcelDeliveryFee,
   sameParcelTotal,
 } from '../src/lib/landing/offers.ts';
 
@@ -172,5 +174,112 @@ describe('OFF.1 — the per-parcel money split', () => {
       ['a', 'b'],
     );
     assert.equal(ownOrderTotal(lines).toString(), '20.01');
+  });
+});
+
+describe('OFF.1 — the second delivery fee, chosen per offer', () => {
+  /* The merchant's per-offer choice (15 Dec 2026): SAME parcel — no extra fee;
+     SEPARATE parcel — its own shipment and its own fee, by default the fee the
+     main order pays to the same door, or a fixed figure set on the offer. */
+  const main = new Prisma.Decimal(500);
+  const D = (v: string | number) => new Prisma.Decimal(v);
+
+  test('a same-parcel offer adds no fee, even if the row holds one', () => {
+    // The API stores null there; pricing does not rely on that.
+    const { lines, deliveryTotal } = priceAcceptedOffers(
+      [offer({ fulfilment: 'SAME_ORDER', ownParcelDeliveryFee: D(300) })],
+      ['off-1'],
+      main,
+    );
+    assert.equal(lines[0].deliveryFee, '0');
+    assert.equal(deliveryTotal.toString(), '0');
+  });
+
+  test('a separate parcel with no fee of its own costs what the main parcel costs', () => {
+    const { lines, deliveryTotal } = priceAcceptedOffers(
+      [offer({ fulfilment: 'OWN_ORDER', ownParcelDeliveryFee: null })],
+      ['off-1'],
+      main,
+    );
+    assert.equal(lines[0].deliveryFee, '500');
+    assert.equal(deliveryTotal.toString(), '500');
+  });
+
+  test('a fixed fee on the offer wins over the main fee', () => {
+    const { lines } = priceAcceptedOffers(
+      [offer({ fulfilment: 'OWN_ORDER', ownParcelDeliveryFee: D(250) })],
+      ['off-1'],
+      main,
+    );
+    assert.equal(lines[0].deliveryFee, '250');
+  });
+
+  test('a fixed fee of 0 is the merchant absorbing it — not "unset"', () => {
+    const { lines, deliveryTotal } = priceAcceptedOffers(
+      [offer({ fulfilment: 'OWN_ORDER', ownParcelDeliveryFee: D(0) })],
+      ['off-1'],
+      main,
+    );
+    assert.equal(lines[0].deliveryFee, '0');
+    assert.equal(deliveryTotal.toString(), '0');
+  });
+
+  test('free main shipping carries through to a default-fee separate parcel', () => {
+    // `deliveryPricesFor` already applied free shipping to the main figure;
+    // "same as the main order" means the same, zero included.
+    assert.equal(ownParcelDeliveryFee({ fulfilment: 'OWN_ORDER', ownParcelDeliveryFee: null }, D(0)).toString(), '0');
+  });
+
+  test('each separate parcel pays its own fee', () => {
+    const { deliveryTotal } = priceAcceptedOffers(
+      [
+        offer({ id: 'a', fulfilment: 'OWN_ORDER', ownParcelDeliveryFee: null }),
+        offer({ id: 'b', fulfilment: 'OWN_ORDER', ownParcelDeliveryFee: D(200) }),
+        offer({ id: 'c', fulfilment: 'SAME_ORDER' }),
+      ],
+      ['a', 'b', 'c'],
+      main,
+    );
+    assert.equal(deliveryTotal.toString(), '700'); // 500 + 200 + 0
+  });
+
+  test('the fee is never the client’s: an unaccepted offer adds none', () => {
+    const { deliveryTotal } = priceAcceptedOffers(
+      [offer({ fulfilment: 'OWN_ORDER' })],
+      ['off-forged'],
+      main,
+    );
+    assert.equal(deliveryTotal.toString(), '0');
+  });
+
+  test('without a main fee given, a default-fee parcel prices at 0 (callers predating the fee)', () => {
+    const { lines } = priceAcceptedOffers([offer({ fulfilment: 'OWN_ORDER' })], ['off-1']);
+    assert.equal(lines[0].deliveryFee, '0');
+  });
+
+  test('the per-parcel split now carries each parcel’s fee with its goods', () => {
+    const { lines, total, deliveryTotal } = priceAcceptedOffers(
+      [
+        offer({ id: 'same', price: D(300), fulfilment: 'SAME_ORDER' }),
+        offer({ id: 'own', price: D(700), fulfilment: 'OWN_ORDER', ownParcelDeliveryFee: D(250) }),
+      ],
+      ['same', 'own'],
+      main,
+    );
+    // What leaves the main parcel: the offer's goods AND its own fee.
+    assert.equal(ownOrderTotal(lines).toString(), '950');
+    assert.equal(ownOrderDeliveryTotal(lines).toString(), '250');
+    // Exhaustive: same-parcel goods + own parcels = every offer and every
+    // extra fee the customer was charged.
+    assert.equal(
+      sameParcelTotal(lines).plus(ownOrderTotal(lines)).toString(),
+      total.plus(deliveryTotal).toString(),
+    );
+  });
+
+  test('a line snapshotted before the fee existed reads as no fee', () => {
+    const legacy = [{ fulfilment: 'OWN_ORDER', price: '700', quantity: 1 }];
+    assert.equal(ownOrderTotal(legacy).toString(), '700');
+    assert.equal(ownOrderDeliveryTotal(legacy).toString(), '0');
   });
 });

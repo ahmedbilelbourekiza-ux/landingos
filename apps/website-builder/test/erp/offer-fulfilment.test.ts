@@ -90,6 +90,7 @@ const makeOffer = (
     price: number;
     fulfilment: 'SAME_ORDER' | 'OWN_ORDER';
     targetPageId?: string | null;
+    ownParcelDeliveryFee?: number | null;
   },
 ): Promise<{ id: string }> =>
   withTenant(erp.tenantId, (db) =>
@@ -103,6 +104,7 @@ const makeOffer = (
         targetTitle: over.targetTitle,
         price: over.price,
         fulfilment: over.fulfilment,
+        ownParcelDeliveryFee: over.ownParcelDeliveryFee ?? null,
         isActive: true,
         displayOrder: 0,
       },
@@ -121,11 +123,11 @@ const stockOf = (productId: string) =>
 
 const saleOf = (
   salesOrderId: string,
-): Promise<{ totalPrice: unknown; offerLines: unknown[] }> =>
+): Promise<{ totalPrice: unknown; shippingPrice: unknown; offerLines: unknown[] }> =>
   withTenant(erp.tenantId, (db) =>
     (db as any).salesOrder.findUnique({
       where: { id: salesOrderId },
-      select: { totalPrice: true, offerLines: true },
+      select: { totalPrice: true, shippingPrice: true, offerLines: true },
     }),
   );
 
@@ -135,7 +137,7 @@ const primaryFor = (salesOrderId: string) =>
       where: { salesOrderId },
       select: {
         id: true, reference: true, price: true, subtotal: true, lineItems: true,
-        agentUserId: true, status: true, quantity: true,
+        agentUserId: true, status: true, quantity: true, shippingCost: true,
       },
     }),
   );
@@ -267,11 +269,16 @@ describe('OFF.1 — an OWN_ORDER offer becomes a real order of its own', () => {
     assert.equal(r.status, 201);
     salesOrderId = r.body.data.id;
 
-    // The commercial event: 4900 + 700 + 500, exactly as the pricing test
-    // pins — the fulfilment choice decides where it ships, never whether it
-    // is paid for.
+    // The commercial event: 4900 + 700 + the main delivery 500 + the
+    // separate parcel's OWN delivery fee — by default the same 500 to the
+    // same door (15 Dec 2026). The fulfilment choice decides where it ships
+    // and what that shipment costs, never whether the goods are paid for.
     const sale = await saleOf(salesOrderId);
-    assert.equal(String(sale.totalPrice), '6100');
+    assert.equal(String(sale.totalPrice), '6600');
+    // `shippingPrice` is every fee the customer pays: two parcels, two fees.
+    assert.equal(String(sale.shippingPrice), '1000');
+    const line = (sale.offerLines as Array<Record<string, unknown>>)[0];
+    assert.equal(line.deliveryFee, '500');
 
     // The main parcel no longer collects the offer's 700 — its courier is not
     // handing that box over.
@@ -279,6 +286,8 @@ describe('OFF.1 — an OWN_ORDER offer becomes a real order of its own', () => {
     assert.ok(primary);
     primaryId = primary.id;
     assert.equal(String(primary.price), '5400');
+    // …nor the second parcel's fee: this courier carries one parcel.
+    assert.equal(String(primary.shippingCost), '500');
     // And the offer is NOT smuggled into this parcel's contents.
     assert.equal((primary.lineItems as unknown[]).length, 1);
   });
@@ -292,11 +301,11 @@ describe('OFF.1 — an OWN_ORDER offer becomes a real order of its own', () => {
     // A real order: its own ORD- reference, pending like every arrival.
     assert.match(String(own.reference), /^ORD-/);
     assert.equal(own.status, 'pending');
-    // Its own parcel's worth — and the split is exhaustive: 5400 + 700 = 6100.
-    assert.equal(String(own.price), '700');
+    // Its own parcel's worth, its own delivery fee included — and the split
+    // is exhaustive: 5400 + 1200 = 6600.
+    assert.equal(String(own.price), '1200');
     assert.equal(String(own.subtotal), '700');
-    // No invented delivery fee: the checkout quoted exactly one.
-    assert.equal(String(own.shippingCost), '0');
+    assert.equal(String(own.shippingCost), '500');
     assert.equal(own.quantity, 1);
     // The unique salesOrderId belongs to the primary; provenance is the
     // source plus the marked line item.
@@ -330,6 +339,152 @@ describe('OFF.1 — an OWN_ORDER offer becomes a real order of its own', () => {
     assert.equal(await stockOf(mainProductId), 9); // 10 − qty 1
     // The offer's stock did not move again: fromOfferId is not a ride-along.
     assert.equal(await stockOf(offerProductId), 4);
+  });
+});
+
+/* -----------------------------------------------------------------------------
+ * The second delivery fee — configurable per offer (15 Dec 2026)
+ * -------------------------------------------------------------------------- */
+
+describe('OFF.1 — the separate parcel’s delivery fee, as the merchant set it', () => {
+  test('a fixed fee on the offer is charged once, and collected on that parcel only', async () => {
+    const shop = await storefront(erp.tenantId);
+    const offerTitle = `Fixed Fee Add-on ${uid()}`;
+    const page = await targetPage(offerTitle);
+    const offer = await makeOffer(shop, {
+      targetTitle: offerTitle, price: 700, fulfilment: 'OWN_ORDER', targetPageId: page.id,
+      ownParcelDeliveryFee: 250,
+    });
+
+    const r = await checkout(erpSlug, shop, 'Fixed Fee', { quantity: 1, acceptedOfferIds: [offer.id] });
+    assert.equal(r.status, 201);
+
+    // 4900 + 700 + main delivery 500 + the offer's own 250.
+    const sale = await saleOf(r.body.data.id);
+    assert.equal(String(sale.totalPrice), '6350');
+    assert.equal(String(sale.shippingPrice), '750');
+
+    const primary = await primaryFor(r.body.data.id);
+    assert.equal(String(primary!.price), '5400');
+    assert.equal(String(primary!.shippingCost), '500');
+
+    const [own] = await offerOrders(offerTitle);
+    assert.equal(String(own.shippingCost), '250');
+    assert.equal(String(own.price), '950');
+    // Every dinar has exactly one courier: 5400 + 950 = 6350.
+    assert.equal(
+      Number(primary!.price) + Number(own.price),
+      Number(sale.totalPrice),
+    );
+  });
+
+  test('a fixed fee of 0 ships separately at no extra charge', async () => {
+    const shop = await storefront(erp.tenantId);
+    const offerTitle = `Free Ship Add-on ${uid()}`;
+    const offer = await makeOffer(shop, {
+      targetTitle: offerTitle, price: 700, fulfilment: 'OWN_ORDER', ownParcelDeliveryFee: 0,
+    });
+
+    const r = await checkout(erpSlug, shop, 'Free Second', { quantity: 1, acceptedOfferIds: [offer.id] });
+    assert.equal(r.status, 201);
+    const sale = await saleOf(r.body.data.id);
+    assert.equal(String(sale.totalPrice), '6100'); // 4900 + 700 + 500
+    assert.equal(String(sale.shippingPrice), '500');
+
+    const [own] = await offerOrders(offerTitle);
+    assert.equal(String(own.shippingCost), '0');
+    assert.equal(String(own.price), '700');
+  });
+
+  test('a same-parcel offer never adds a fee, even with one left on its row', async () => {
+    const shop = await storefront(erp.tenantId);
+    // Written straight to the row, past the API's normalisation, to prove
+    // the checkout does not depend on it.
+    const offer = await makeOffer(shop, {
+      targetTitle: `Same Box ${uid()}`, price: 300, fulfilment: 'SAME_ORDER', ownParcelDeliveryFee: 999,
+    });
+
+    const r = await checkout(erpSlug, shop, 'Same Box', { quantity: 1, acceptedOfferIds: [offer.id] });
+    assert.equal(r.status, 201);
+    const sale = await saleOf(r.body.data.id);
+    assert.equal(String(sale.totalPrice), '5700'); // 4900 + 300 + 500
+    assert.equal(String(sale.shippingPrice), '500');
+
+    const primary = await primaryFor(r.body.data.id);
+    assert.equal(String(primary!.price), '5700');
+    assert.equal(String(primary!.shippingCost), '500');
+  });
+
+  test('one checkout, both choices: one fee per parcel, every parcel sums back', async () => {
+    const shop = await storefront(erp.tenantId);
+    const sameTitle = `Ride Along ${uid()}`;
+    const ownA = `Second Parcel A ${uid()}`;
+    const ownB = `Second Parcel B ${uid()}`;
+    const same = await makeOffer(shop, { targetTitle: sameTitle, price: 300, fulfilment: 'SAME_ORDER' });
+    const a = await makeOffer(shop, { targetTitle: ownA, price: 700, fulfilment: 'OWN_ORDER' });
+    const b = await makeOffer(shop, {
+      targetTitle: ownB, price: 1100, fulfilment: 'OWN_ORDER', ownParcelDeliveryFee: 150,
+    });
+
+    const r = await checkout(erpSlug, shop, 'Mixed', {
+      quantity: 1, acceptedOfferIds: [same.id, a.id, b.id],
+    });
+    assert.equal(r.status, 201);
+
+    // Goods 4900 + 300 + 700 + 1100 = 7000; fees 500 (main) + 500 (A,
+    // default) + 150 (B, fixed) = 1150; the same-parcel offer adds none.
+    const sale = await saleOf(r.body.data.id);
+    assert.equal(String(sale.totalPrice), '8150');
+    assert.equal(String(sale.shippingPrice), '1150');
+
+    const primary = await primaryFor(r.body.data.id);
+    // The main parcel: product + the ride-along + one fee.
+    assert.equal(String(primary!.price), '5700');
+    assert.equal(String(primary!.shippingCost), '500');
+    assert.equal((primary!.lineItems as unknown[]).length, 2);
+
+    const [orderA] = await offerOrders(ownA);
+    const [orderB] = await offerOrders(ownB);
+    assert.equal(String(orderA.price), '1200');
+    assert.equal(String(orderB.price), '1250');
+    assert.equal(
+      Number(primary!.price) + Number(orderA.price) + Number(orderB.price),
+      Number(sale.totalPrice),
+    );
+  });
+});
+
+describe('OFF.1 — the offers API stores the fee choice', () => {
+  const put = (pageId: string, items: unknown[]) =>
+    erp.manager.api('PUT', `/api/builder/landings/${pageId}/offers`, { items });
+  const get = (pageId: string) => erp.manager.api('GET', `/api/builder/landings/${pageId}/offers`);
+
+  test('a separate parcel keeps its fee; a default one stores null; a same parcel stores none', async () => {
+    const shop = await storefront(erp.tenantId);
+    const r = await put(shop.page.id, [
+      { kind: 'UPSELL', targetTitle: 'Fixed', price: 700, fulfilment: 'OWN_ORDER', ownParcelDeliveryFee: 250 },
+      { kind: 'UPSELL', targetTitle: 'Default', price: 700, fulfilment: 'OWN_ORDER' },
+      { kind: 'UPSELL', targetTitle: 'Free', price: 700, fulfilment: 'OWN_ORDER', ownParcelDeliveryFee: 0 },
+      { kind: 'UPSELL', targetTitle: 'Same', price: 300, fulfilment: 'SAME_ORDER', ownParcelDeliveryFee: 400 },
+    ]);
+    assert.equal(r.status, 200);
+
+    const g = await get(shop.page.id);
+    assert.equal(g.status, 200);
+    const fees = Object.fromEntries(
+      (g.body.data.items as Array<{ targetTitle: string; ownParcelDeliveryFee: unknown }>).map(
+        (i) => [i.targetTitle, i.ownParcelDeliveryFee === null ? null : String(i.ownParcelDeliveryFee)],
+      ),
+    );
+    assert.deepEqual(fees, { Fixed: '250', Default: null, Free: '0', Same: null });
+  });
+
+  test('a negative fee is refused', async () => {
+    const shop = await storefront(erp.tenantId);
+    const r = await put(shop.page.id, [
+      { kind: 'UPSELL', targetTitle: 'Bad', price: 700, fulfilment: 'OWN_ORDER', ownParcelDeliveryFee: -1 },
+    ]);
+    assert.equal(r.status, 422);
   });
 });
 

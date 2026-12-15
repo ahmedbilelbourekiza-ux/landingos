@@ -351,12 +351,25 @@ export async function POST(
        * `priceAcceptedOffers`. Losing a real sale because the merchant edited
        * their offers while a customer had the page open would protect nothing.
        */
-      const accepted = priceAcceptedOffers(page.offers ?? [], input.acceptedOfferIds ?? []);
+      const accepted = priceAcceptedOffers(
+        page.offers ?? [],
+        input.acceptedOfferIds ?? [],
+        // A separate-parcel offer with no fixed fee of its own costs what the
+        // main parcel costs to the same door (`ownParcelDeliveryFee`).
+        shipping,
+      );
+
+      /* The SECOND delivery fee, per offer: a SAME_ORDER offer adds none, an
+       * OWN_ORDER one adds its own parcel's fee. `shippingPrice` on the sale
+       * is EVERY fee the customer pays, so the order's own arithmetic stays
+       * true (product × qty + offers + shipping = total); the fulfilment side
+       * hands each parcel only its own fee. */
+      const shippingTotal = shipping.plus(accepted.deliveryTotal);
 
       const total = unitPrice
         .times(input.quantity)
         .plus(accepted.total)
-        .plus(shipping);
+        .plus(shippingTotal);
 
       const order = await (db as any).salesOrder.create({
         data: {
@@ -377,7 +390,7 @@ export async function POST(
           // order that predates offers also says.
           offerLines: accepted.lines as never,
           productPrice: unitPrice,
-          shippingPrice: shipping,
+          shippingPrice: shippingTotal,
           totalPrice: total,
           shippingMethod: input.shippingMethod,
           status: "NEW",
@@ -475,7 +488,7 @@ export async function POST(
           notes: input.notes ?? null,
           quantity: input.quantity,
           productPrice: unitPrice,
-          shippingPrice: shipping,
+          shippingPrice: shippingTotal,
           totalPrice: total,
           shippingMethod: input.shippingMethod,
           productTitle: page.title,

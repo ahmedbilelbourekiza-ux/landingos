@@ -14,6 +14,8 @@ import {
   sameParcelLines,
   ownOrderLines,
   ownOrderTotal,
+  ownOrderDeliveryTotal,
+  ownParcelFeeOf,
   sameParcelTotal,
 } from "@/lib/landing/offers";
 
@@ -107,6 +109,9 @@ export interface SaleSnapshot {
      * deliberately inert case, which the stock resolver must skip in silence
      * rather than warn about. */
     targetPageId?: string | null;
+    /* The line's own-parcel delivery fee — "0" for SAME_ORDER, the resolved
+     * fee for OWN_ORDER. Absent on snapshots that predate the fee (= "0"). */
+    deliveryFee?: string | null;
   }[];
 }
 
@@ -235,7 +240,11 @@ export async function fulfilmentFromSale(
     subtotal: sale.productPrice
       .times(sale.quantity)
       .plus(sameParcelTotal(sale.offerLines ?? [])),
-    shippingCost: sale.shippingPrice,
+    /* OFF.1 — THIS parcel's delivery fee. The sale's `shippingPrice` is every
+     * fee the customer pays, separate parcels included; the main courier
+     * carries one of them. With no OWN_ORDER offer this is the sale's figure
+     * unchanged. */
+    shippingCost: sale.shippingPrice.minus(ownOrderDeliveryTotal(sale.offerLines ?? [])),
     /* OFF.1 — the product, then whatever rode along in the SAME parcel.
      *
      * `FulfillmentOrder.lineItems` has always been a Json array; until now it
@@ -388,13 +397,13 @@ export async function fulfilmentFromSale(
  * stock resolver take the same stock twice.
  *
  * THE MONEY. `price` is this parcel's own worth (the amount its courier
- * collects), which is what the main order's `price` no longer includes — the
- * split is `ownOrderTotal`, and the two sides sum back to the sale's total.
- * `shippingCost` is ZERO by decision: the checkout quoted the customer exactly
- * one delivery fee, and a second one nobody was shown would put a number on a
- * bill nobody chose. Whether a merchant may CHARGE a second fee per offer is
- * the open product question recorded in NEXT_STEPS — a field can add it; a
- * default cannot invent it.
+ * collects): the offer's goods plus ITS OWN delivery fee, which is what the
+ * main order's `price` no longer includes — the split is `ownOrderTotal`, and
+ * the two sides sum back to the sale's total. `shippingCost` is the fee the
+ * checkout resolved and snapshotted on the line (`deliveryFee`): the
+ * merchant's per-offer choice — the main order's fee by default, or a fixed
+ * one, 0 included (15 Dec 2026). A line written before the fee existed reads
+ * as 0, exactly what that order charged.
  *
  * IDEMPOTENT BY THE PRIMARY'S GUARD. These creates run in the checkout's own
  * transaction, after the primary row: a replayed event finds the primary via
@@ -415,6 +424,7 @@ async function createOwnOrderFulfilments(
   for (const line of ownOrderLines(sale.offerLines ?? [])) {
     const unitPrice = new Prisma.Decimal(line.price);
     const subtotal = unitPrice.times(line.quantity);
+    const shippingCost = ownParcelFeeOf(line);
 
     const created = await db.fulfillmentOrder.create({
       data: {
@@ -434,8 +444,8 @@ async function createOwnOrderFulfilments(
         quantity: line.quantity,
         unitPrice,
         subtotal,
-        shippingCost: new Prisma.Decimal(0),
-        price: subtotal,
+        shippingCost,
+        price: subtotal.plus(shippingCost),
         lineItems: [
           {
             title: line.title,
