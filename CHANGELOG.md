@@ -1124,6 +1124,32 @@ lists.
 > (471 + 16 new), none skipped; tsc 276 (baseline). **Owed by the storefront
 > rendering:** show each separate-parcel offer's fee before the customer
 > accepts — the checkout charges it.
+>
+> **✔ 15 Dec 2026 — the merchant's offers editor (still not on `main`, still
+> not deployed).** A new **Offers** section in the page editor, after
+> Shipping: add (up to the route's 20), edit, reorder, switch off and remove
+> upsells / bundles / downsells. Per offer: type, when it shows (on the form /
+> after a declined offer), the product offered (a picker over the store's
+> other pages — the page itself is left out, since the route refuses it;
+> picking fills the name and, if empty, the price), name, headline,
+> description, price, old price, active. **The delivery choice** is two radio
+> groups that map one-to-one onto the column: same parcel → null; separate
+> parcel at the main order's fee → null; separate parcel at a fixed fee →
+> that number (0 = the merchant pays). It loads and saves through the existing
+> `GET/PUT …/offers`; **a failed load hides the editor**, because a Save from
+> an empty list would replace the real offers with nothing. Validation runs
+> inside the section's save, so Publish (BS.5) cannot skip it. The section
+> says plainly that customers cannot see offers yet. Pure rules live in
+> `lib/landing/offer-editor.ts`; `OFFER_SELF_TARGET`/`UNKNOWN_TARGET` now have
+> sentences (en/fr/ar). Tests: `offer-editor.test.ts` 13 (new, pure);
+> `offer-fulfilment.test.ts` +2 (the editor's body round-trips through the API;
+> self-target refused by code); `builder-sections.test.ts` +1 (the section
+> renders between Shipping and the order form). offer-editor, offers,
+> offer-fulfilment, builder-sections, builder-versions and storefront on a
+> production build: **285/285**, none skipped; tsc 276 (baseline). Driven in
+> the browser on a throwaway dev tenant (en and ar/RTL): add two offers, pick
+> products, a fixed fee left empty is refused with its own sentence, 250
+> saves and reads back after reload; the tenant was deleted afterwards.
 
 The record below describes what was built and is kept for whoever resumes it.
 
