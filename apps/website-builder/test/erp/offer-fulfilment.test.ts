@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { withTenant } from '@landingos/db';
 
 import {
-  skip, uid, makeErpTenant, slugOf, storefront, checkout, draftToken, cleanup,
+  skip, uid, makeErpTenant, makeTenant, makeManager, slugOf, storefront, checkout, draftToken, cleanup,
   contractTest as test,
   type Storefront,
 } from './helpers.ts';
@@ -455,12 +455,23 @@ describe('OFF.1 — the separate parcel’s delivery fee, as the merchant set it
 });
 
 describe('OFF.1 — the offers API stores the fee choice', () => {
+  /* Offers are edited in the BUILDER, so this needs a tenant that holds it —
+     the ERP fixture above holds only `product.erp`, and the route answers 403
+     to that, correctly. */
+  let tenantId = '';
+  let editor: Awaited<ReturnType<typeof makeManager>>;
+  before(async () => {
+    if (skip) return;
+    tenantId = await makeTenant('offers-api', ['product.erp', 'product.website-builder']);
+    editor = await makeManager(tenantId);
+  });
+
   const put = (pageId: string, items: unknown[]) =>
-    erp.manager.api('PUT', `/api/builder/landings/${pageId}/offers`, { items });
-  const get = (pageId: string) => erp.manager.api('GET', `/api/builder/landings/${pageId}/offers`);
+    editor.api('PUT', `/api/builder/landings/${pageId}/offers`, { items });
+  const get = (pageId: string) => editor.api('GET', `/api/builder/landings/${pageId}/offers`);
 
   test('a separate parcel keeps its fee; a default one stores null; a same parcel stores none', async () => {
-    const shop = await storefront(erp.tenantId);
+    const shop = await storefront(tenantId);
     const r = await put(shop.page.id, [
       { kind: 'UPSELL', targetTitle: 'Fixed', price: 700, fulfilment: 'OWN_ORDER', ownParcelDeliveryFee: 250 },
       { kind: 'UPSELL', targetTitle: 'Default', price: 700, fulfilment: 'OWN_ORDER' },
@@ -480,7 +491,7 @@ describe('OFF.1 — the offers API stores the fee choice', () => {
   });
 
   test('a negative fee is refused', async () => {
-    const shop = await storefront(erp.tenantId);
+    const shop = await storefront(tenantId);
     const r = await put(shop.page.id, [
       { kind: 'UPSELL', targetTitle: 'Bad', price: 700, fulfilment: 'OWN_ORDER', ownParcelDeliveryFee: -1 },
     ]);
