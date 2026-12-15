@@ -1075,7 +1075,8 @@ lists.
 >
 > **Still owed before this ships:** the production migration (unapplied,
 > preview unchanged), the merchant UI to create an offer, the storefront
-> rendering to accept one, and Bilel's second-delivery-fee decision.
+> rendering to accept one, and Bilel's second-delivery-fee decision (✔ decided
+> and built 15 Dec — see below).
 >
 > **✔ 15 Dec 2026 — rebased onto `main` (`2fee5cb`) and the ONE-PARCEL gap
 > closed.** A `SAME_ORDER` offer reached `FulfillmentOrder.lineItems` and the
@@ -1097,6 +1098,32 @@ lists.
 > storefront, erp offer-fulfilment, parcel-contents, order-split,
 > checkout-idempotency, abandoned-bridge, orders, export, delivery,
 > fake-orders, order-abuse.
+>
+> **✔ 15 Dec 2026 — the second delivery fee, chosen PER OFFER (decided and
+> built; still not on `main`, still not deployed).** The merchant's choice per
+> offer: **same parcel** (`SAME_ORDER`) = no extra fee, ever; **separate
+> parcel** (`OWN_ORDER`) = its own shipment and its own fee, set by the new
+> nullable `LandingOffer.ownParcelDeliveryFee`: null = the fee the checkout
+> quotes for the main order (customer's wilaya + method, after LB.20 overrides
+> and free shipping), a number = a fixed fee for that offer, 0 = the merchant
+> absorbs it. The PUT route stores null for a same-parcel offer whatever was
+> sent, refuses negatives, and pricing ignores a fee on a same-parcel row even
+> if one is there. The resolved fee is snapshotted on each `offerLines` entry
+> (`deliveryFee`; older lines without it read as 0). **Money:**
+> `SalesOrder.shippingPrice` is now every fee the customer pays, so
+> `productPrice × qty + Σ offers + shippingPrice = totalPrice` holds; the main
+> fulfilment order's `shippingCost` is only the main fee, and each own-order
+> fulfilment carries `shippingCost` = its fee and `price` = goods + fee — every
+> parcel's `price` sums back to the sale's total (asserted). Migration preview
+> gains the column (additive); dev DB got the same `ADD COLUMN` via `db
+> execute` (re-diff empty). Tests: `offers.test.ts` 23 (10 new), 
+> `offer-fulfilment.test.ts` +6 (fixed fee, fee 0, same-parcel row with a fee,
+> mixed checkout with two separate parcels, API storage, negative refused); the
+> OWN_ORDER default-fee expectations moved from 6100/fee 0 to 6600/fee 500.
+> Same 13 route-level suites on a production build with this client: **487/487**
+> (471 + 16 new), none skipped; tsc 276 (baseline). **Owed by the storefront
+> rendering:** show each separate-parcel offer's fee before the customer
+> accepts — the checkout charges it.
 
 The record below describes what was built and is kept for whoever resumes it.
 
