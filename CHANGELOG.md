@@ -1090,9 +1090,13 @@ lists.
 > Tests: `test/erp/parcel-contents.test.ts` NEW 10/0 (dev DB, no server; failed
 > 5/10 before the fix); offers 13/0; i18n 22/0; tsc unchanged. Rebase conflict
 > was the checkout route only (main's variant prices, fake score and repeat
-> grouping kept; `offerLines` added). The route-level suites
-> (offer-fulfilment, storefront, export, delivery) still need a rerun on a
-> build with this schema before deploy.
+> grouping kept; `offerLines` added). Rebased again onto `4802e35`
+> (MCP.1 + OPS.1, clean). **Route-level run on a production build of this
+> tree with the OFF.1 client, dev DB (already matching the schema: `migrate
+> diff` empty): 471/471, none skipped** — offers, builder-versions,
+> storefront, erp offer-fulfilment, parcel-contents, order-split,
+> checkout-idempotency, abandoned-bridge, orders, export, delivery,
+> fake-orders, order-abuse.
 
 The record below describes what was built and is kept for whoever resumes it.
 
