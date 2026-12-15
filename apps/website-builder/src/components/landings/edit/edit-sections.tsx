@@ -16,6 +16,7 @@ import {
   Rows3,
   Truck,
   Eye,
+  Gift,
   type LucideIcon,
 } from "lucide-react";
 
@@ -34,6 +35,7 @@ import { OrderFormSection } from "./sections/order-form-section";
 import { DescriptionImagesSection } from "./sections/description-images-section";
 import { ShippingSection } from "./sections/shipping-section";
 import { DisplaySection } from "./sections/display-section";
+import { OffersSection } from "./sections/offers-section";
 import { SeoSection, type SeoValues } from "./sections/seo-section";
 import {
   TrackingSection,
@@ -58,6 +60,8 @@ const SECTIONS: {
   { id: "pricing", titleKey: "builder.editor.pricing", descriptionKey: "builder.editor.pricingDesc", icon: Tag },
   { id: "variants", titleKey: "builder.editor.variants", descriptionKey: "builder.editor.variantsDesc", icon: Layers },
   { id: "shipping", titleKey: "builder.editor.shipping", descriptionKey: "builder.editor.shippingDesc", icon: Truck },
+  // OFF.1 — after Shipping, because the choice each offer carries is a delivery one.
+  { id: "offers", titleKey: "builder.editor.offers", descriptionKey: "builder.editor.offersDesc", icon: Gift },
   { id: "order-form", titleKey: "builder.editor.orderForm", descriptionKey: "builder.editor.orderFormDesc", icon: ShoppingCart },
   { id: "display", titleKey: "builder.editor.display", descriptionKey: "builder.editor.displayDesc", icon: Eye },
   { id: "benefits", titleKey: "builder.editor.benefits", descriptionKey: "builder.editor.benefitsDesc", icon: Sparkles },
@@ -162,6 +166,9 @@ export function EditSections({
               onPreviewChange={callbacks.shipping}
             />
           );
+        }
+        if (section.id === "offers") {
+          return <OffersSection key={section.id} landingId={landingId} />;
         }
         if (section.id === "display") {
           return (

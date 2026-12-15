@@ -820,6 +820,16 @@ describe('the landing editor moved, not rewritten', { skip }, () => {
     assert.match(html, /Editable|Renamed/, 'the page being edited is loaded');
   });
 
+  test('OFF.1 — the editor has an Offers section, between Shipping and the order form', async () => {
+    const r = await fetch(`${BASE}/console/builder/pages/${pageId}/edit`, {
+      headers: { cookie: `${SESSION_COOKIE}=${tokens.owner}` },
+    });
+    const html = await r.text();
+    const at = (id: string) => html.indexOf(`id="${id}"`);
+    assert.ok(at('offers') > 0, 'the Offers section renders');
+    assert.ok(at('shipping') < at('offers') && at('offers') < at('order-form'), 'it sits after Shipping');
+  });
+
   test('it sends its requests to the platform API, not the legacy one', async () => {
     const r = await fetch(`${BASE}/console/builder/pages/${pageId}/edit`, {
       headers: { cookie: `${SESSION_COOKIE}=${tokens.owner}` },

@@ -9,6 +9,7 @@ import {
   type Storefront,
 } from './helpers.ts';
 
+import { blankOffer, fromApi, toApi } from '../../src/lib/landing/offer-editor.ts';
 /* =============================================================================
  * test/erp/offer-fulfilment.test.ts — OFF.1's fulfilment half, the part whose
  * absence held it out of the 25 Aug deploy.
@@ -488,6 +489,41 @@ describe('OFF.1 — the offers API stores the fee choice', () => {
       ),
     );
     assert.deepEqual(fees, { Fixed: '250', Default: null, Free: '0', Same: null });
+  });
+
+  test("the editor's own body round-trips: what the merchant chose is what the screen reads back", async () => {
+    const shop = await storefront(tenantId);
+    const rows = [
+      { ...blankOffer(), targetTitle: 'Same', price: '300' },
+      { ...blankOffer(), targetTitle: 'Main fee', price: '700', fulfilment: 'OWN_ORDER' as const, feeMode: 'MAIN' as const },
+      { ...blankOffer(), targetTitle: 'Fixed', price: '700', fulfilment: 'OWN_ORDER' as const, feeMode: 'FIXED' as const, fee: '250' },
+      { ...blankOffer(), targetTitle: 'Free', price: '1 200,50', fulfilment: 'OWN_ORDER' as const, feeMode: 'FIXED' as const, fee: '0' },
+    ];
+    const r = await put(shop.page.id, rows.map(toApi));
+    assert.equal(r.status, 200);
+
+    const g = await get(shop.page.id);
+    const back = (g.body.data.items as Record<string, any>[]).map(fromApi);
+    // Array order is display order, and the delivery choice survives as chosen.
+    assert.deepEqual(
+      back.map((b) => [b.targetTitle, b.fulfilment, b.fulfilment === 'OWN_ORDER' ? b.feeMode : '-', b.fee]),
+      [
+        ['Same', 'SAME_ORDER', '-', ''],
+        ['Main fee', 'OWN_ORDER', 'MAIN', ''],
+        ['Fixed', 'OWN_ORDER', 'FIXED', '250'],
+        ['Free', 'OWN_ORDER', 'FIXED', '0'],
+      ],
+    );
+    assert.equal(Number(back[3].price), 1200.5, 'the comma-typed price was stored as money');
+  });
+
+  test("an offer may not point at its own page, and the editor's refusal code is mapped", async () => {
+    const shop = await storefront(tenantId);
+    const r = await put(shop.page.id, [
+      toApi({ ...blankOffer(), targetTitle: 'Self', price: '1', targetPageId: shop.page.id }),
+    ]);
+    assert.equal(r.status, 422);
+    assert.equal(r.body.error.code, 'OFFER_SELF_TARGET');
   });
 
   test('a negative fee is refused', async () => {

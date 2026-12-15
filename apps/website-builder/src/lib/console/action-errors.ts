@@ -137,6 +137,12 @@ const ERROR_KEYS: Record<string, string> = {
    * is exactly why HAS_ORDERS is mapped two entries above. */
   HAS_STOCK_HISTORY: "common.error.hasStockHistory",
   OPENING_STOCK_LOWER: "common.error.openingStockLower",
+  /* OFF.1 — the offers editor's two refusals. Both name what to change (pick a
+   * different product), and the second is the stale-tab case: the offered page
+   * was deleted in another tab after this list loaded. Mapped with the screen
+   * rather than after it, so the HAS_ORDERS gap does not open a fifth time. */
+  OFFER_SELF_TARGET: "common.error.offerSelfTarget",
+  UNKNOWN_TARGET: "common.error.unknownTarget",
   INTERNAL_ERROR: "common.error.internal",
   // Not from the server — the request never arrived. Worth its own wording
   // because "nothing was saved" is certain here and merely likely otherwise.
