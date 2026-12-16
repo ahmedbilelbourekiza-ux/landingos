@@ -1150,6 +1150,35 @@ lists.
 > the browser on a throwaway dev tenant (en and ar/RTL): add two offers, pick
 > products, a fixed fee left empty is refused with its own sentence, 250
 > saves and reads back after reload; the tenant was deleted afterwards.
+>
+> **✔ 16 Dec 2026 — the storefront side: each offer, and its delivery, shown
+> before it is accepted (still not on `main`, still not deployed).** The order
+> form lists the page's offers as tick boxes (none pre-ticked). Each card
+> prints its delivery line BEFORE it is ticked: same parcel → "no extra
+> delivery fee"; separate parcel with a fixed fee → that fee (or "free" at 0);
+> separate parcel at the main order's fee → that fee as soon as a wilaya is
+> chosen (until then the card says it appears with the wilaya; the form cannot
+> be sent without one), following the home/desk choice. The summary adds each
+> accepted offer and, for a separate parcel, its own fee line; the button total
+> includes them; the body carries `acceptedOfferIds` (ids only). The thank-you
+> page lists the accepted offers from the order's snapshot and marks each
+> separate parcel with its fee. **One rule for what can be bought:**
+> `isOfferableAtCheckout` (on + `ON_FORM`) is shared by the page query and
+> `priceAcceptedOffers`, so the page never shows an offer the checkout drops
+> (switched-off and after-decline offers never reach the browser). **The figure
+> shown is the figure charged:** the browser's `quoteOffers` is tested case by
+> case against the checkout's Decimal pricing (`offer-quote.test.ts`, 20), and
+> a route test renders the page, quotes it with the page's own rows, places
+> the order and asserts the charged total and shipping equal the quote, then
+> reads the receipt. 13 regression suites + the offer/editor/sections suites on
+> a production build: **606/606**, none skipped; tsc 276 (baseline). Driven in
+> the browser on a throwaway dev store: Adrar home → 10,450 (4,900 + 500 +
+> 1,800 + 500 + 2,500 + 250); switching to desk moved the default-fee parcel to
+> 300 → 10,050; the order was charged 10,050 and the receipt listed both
+> parcels. Store deleted afterwards. **Not shown, on purpose:** offers set to
+> "after a declined offer" (`ON_DECLINE`) — the checkout has never priced them
+> and the form has no decline step yet; the editor still lets a merchant pick
+> that option.
 
 The record below describes what was built and is kept for whoever resumes it.
 
