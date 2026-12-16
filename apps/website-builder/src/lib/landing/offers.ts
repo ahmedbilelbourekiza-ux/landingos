@@ -1,4 +1,7 @@
 import { Prisma } from "@landingos/db";
+// The one rule for which offers can be bought — shared with the storefront,
+// so the page never shows an offer this file would then drop.
+import { isOfferableAtCheckout } from "./offer-quote.ts";
 
 /* =============================================================================
  * OFF.1 — pricing the offers a customer accepted.
@@ -117,8 +120,7 @@ export function priceAcceptedOffers(
 
   for (const offer of offers) {
     if (!wanted.has(offer.id)) continue;
-    if (!offer.isActive) continue;
-    if (offer.trigger !== "ON_FORM") continue;
+    if (!isOfferableAtCheckout(offer)) continue;
 
     const fee = ownParcelDeliveryFee(offer, mainShipping);
     lines.push({

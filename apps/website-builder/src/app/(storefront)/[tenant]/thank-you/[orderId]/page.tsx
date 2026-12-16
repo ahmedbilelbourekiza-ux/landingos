@@ -1,4 +1,4 @@
-import { cache } from "react";
+import { cache, Fragment } from "react";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import type { Metadata } from "next";
@@ -61,6 +61,9 @@ const loadOrder = cache(async (tenantId: string, orderId: string): Promise<any> 
         baladia: true,
         quantity: true,
         totalPrice: true,
+        // OFF.1 — the accepted offers' snapshot, so the receipt names what the
+        // total includes and says which items arrive in a parcel of their own.
+        offerLines: true,
         createdAt: true,
         landingPage: {
           select: {
@@ -180,6 +183,21 @@ export default async function ThankYouPage({
           {row("رقم الطلب", <span className="font-mono text-xs" dir="ltr">{order.id}</span>)}
           {row("المنتج", order.landingPage?.title ?? "—")}
           {row("الكمية", <span className="tabular-nums">{order.quantity}</span>)}
+          {/* OFF.1 — each accepted offer, from the order's own snapshot (what
+              was charged, not today's offer). A separate parcel is said so,
+              with its fee, because the customer will receive two deliveries. */}
+          {(Array.isArray(order.offerLines) ? order.offerLines : []).map((line: any, i: number) =>
+            <Fragment key={line.offerId ?? i}>
+              {row(line.title, <span className="tabular-nums">{formatMoney(String(line.price), locale)}</span>)}
+              {line.fulfilment === "OWN_ORDER" &&
+                row(
+                  "يصلك في طرد منفصل — رسوم التوصيل",
+                  <span className="tabular-nums">
+                    {Number(line.deliveryFee ?? 0) === 0 ? "مجاني" : formatMoney(String(line.deliveryFee), locale)}
+                  </span>,
+                )}
+            </Fragment>,
+          )}
           {row("التوصيل إلى", `${order.wilaya} · ${order.baladia}`)}
           {row("الإجمالي", <span className="tabular-nums">{formatMoney(String(order.totalPrice), locale)}</span>, true)}
         </dl>

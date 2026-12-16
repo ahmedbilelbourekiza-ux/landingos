@@ -64,6 +64,7 @@ export function ProductInfo({
           stopDeskEnabled={page.setting?.stopDeskEnabled ?? false}
           assurances={page.assurances}
           previewQuote={page.previewQuote}
+          offers={page.offers}
         />
       </div>
     </div>

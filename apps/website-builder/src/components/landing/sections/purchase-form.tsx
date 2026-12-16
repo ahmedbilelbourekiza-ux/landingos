@@ -26,6 +26,8 @@ import type { ShippingMethod } from "@/types/landing";
 import { useStorefrontApi, useStorefrontHref } from "@/lib/storefront/api-base";
 import { readVisitorId, readVisitSource } from "@/components/landing/visit-beacon";
 import type { CheckoutBodyInput, CheckoutSuccess, WilayaItem } from "@/lib/storefront/contract";
+import { quoteOffers, type StorefrontOffer } from "@/lib/landing/offer-quote";
+import { OfferPicker, OfferSummaryRows } from "./offer-picker";
 
 // The customer-facing checkout.
 //
@@ -97,6 +99,7 @@ export function PurchaseForm({
   stopDeskEnabled,
   assurances,
   previewQuote,
+  offers = [],
 }: {
   store: LandingOrderStore;
   landingId: string;
@@ -110,6 +113,8 @@ export function PurchaseForm({
   assurances?: string[];
   /** Editor preview drawer only — see `LandingPageData.previewQuote`. */
   previewQuote?: { landingId: string; freeShipping: boolean };
+  /** OFF.1 — offers the checkout will price (public page only). */
+  offers?: readonly StorefrontOffer[];
 }) {
   // Bound to this storefront tenant by StorefrontApiProvider.
   const api = useStorefrontApi();
@@ -167,6 +172,16 @@ export function PurchaseForm({
   const [shippingMethod, setShippingMethod] = React.useState<ShippingMethod | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [submitError, setSubmitError] = React.useState<string | null>(null);
+  // OFF.1 — the offers this customer ticked. Ids only; prices are the server's.
+  const [acceptedOffers, setAcceptedOffers] = React.useState<ReadonlySet<string>>(() => new Set());
+  const toggleOffer = React.useCallback((id: string, on: boolean) => {
+    setAcceptedOffers((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
 
   const fieldOrder = React.useMemo(() => normalizeOrder(config.order), [config.order]);
 
@@ -304,7 +319,12 @@ export function PurchaseForm({
       : shippingMethod === "HOME"
         ? wilayaPrices?.home ?? null
         : null;
-  const grandTotal = subtotal + (shipping ?? 0);
+  /* OFF.1 — what the ticked offers add: each offer once, and each separate
+   * parcel's own delivery fee, worked out by the checkout's rule against THIS
+   * main fee (the same resolver's figure). A fee still waiting on the wilaya
+   * adds nothing yet — the form cannot be sent before it is known. */
+  const offerQuote = quoteOffers(offers, acceptedOffers, shipping);
+  const grandTotal = subtotal + (shipping ?? 0) + offerQuote.goods + offerQuote.fees;
 
   const onSubmit = handleSubmit(async (values) => {
     if (submitting) return;
@@ -346,6 +366,8 @@ export function PurchaseForm({
         quantity: state.quantity,
         variantIds,
         shippingMethod,
+        // Only ids the page actually showed; the server prices them again.
+        acceptedOfferIds: offerQuote.lines.map((l) => l.id),
         fbc: fbc ?? undefined,
         fbp: fbp ?? undefined,
         ttclid: ttclid ?? undefined,
@@ -567,6 +589,14 @@ export function PurchaseForm({
         </div>
       )}
 
+      <OfferPicker
+        offers={offers}
+        accepted={acceptedOffers}
+        onToggle={toggleOffer}
+        mainShipping={shipping}
+        currency={currency}
+      />
+
       {/* Shipping + total summary */}
       {selectedWilaya !== "" && (
         <div className="flex flex-col gap-1 rounded-lg border bg-muted/30 p-3 text-sm" dir="rtl">
@@ -591,6 +621,7 @@ export function PurchaseForm({
                   : formatPrice(shipping, currency)}
             </span>
           </div>
+          <OfferSummaryRows lines={offerQuote.lines} currency={currency} />
           <div className="flex justify-between border-t pt-1 font-semibold">
             <span>{STOREFRONT_COPY.totalLabel}</span>
             <span className="tabular-nums">{formatPrice(grandTotal, currency)}</span>

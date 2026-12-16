@@ -10,6 +10,8 @@ import {
 } from './helpers.ts';
 
 import { blankOffer, fromApi, toApi } from '../../src/lib/landing/offer-editor.ts';
+import { quoteOffers, toStorefrontOffers } from '../../src/lib/landing/offer-quote.ts';
+import { BASE } from './helpers.ts';
 /* =============================================================================
  * test/erp/offer-fulfilment.test.ts — OFF.1's fulfilment half, the part whose
  * absence held it out of the 25 Aug deploy.
@@ -532,6 +534,99 @@ describe('OFF.1 — the offers API stores the fee choice', () => {
       { kind: 'UPSELL', targetTitle: 'Bad', price: 700, fulfilment: 'OWN_ORDER', ownParcelDeliveryFee: -1 },
     ]);
     assert.equal(r.status, 422);
+  });
+});
+
+/* -----------------------------------------------------------------------------
+ * The storefront: each separate parcel's fee is shown before it is accepted
+ * -------------------------------------------------------------------------- */
+
+describe('OFF.1 — the storefront shows each offer and its delivery before acceptance', () => {
+  let shop: Storefront;
+  let pageSlug = '';
+  const ids: Record<string, string> = {};
+  const T = uid();
+
+  before(async () => {
+    if (skip) return;
+    shop = await storefront(erp.tenantId);
+    const offers = [
+      ['Same', 300, 'SAME_ORDER', null, true, 'ON_FORM'],
+      ['Main', 700, 'OWN_ORDER', null, true, 'ON_FORM'],
+      ['Fixed', 650, 'OWN_ORDER', 250, true, 'ON_FORM'],
+      ['Free', 400, 'OWN_ORDER', 0, true, 'ON_FORM'],
+      ['Off', 100, 'SAME_ORDER', null, false, 'ON_FORM'],
+      ['Declined', 100, 'OWN_ORDER', 50, true, 'ON_DECLINE'],
+    ] as const;
+    await withTenant(erp.tenantId, async (db) => {
+      for (const [i, [name, price, fulfilment, fee, isActive, trigger]] of offers.entries()) {
+        const row = await (db as any).landingOffer.create({
+          data: {
+            tenantId: erp.tenantId, landingPageId: shop.page.id, kind: 'UPSELL', trigger,
+            targetTitle: `${name} ${T}`, price, fulfilment, ownParcelDeliveryFee: fee,
+            isActive, displayOrder: i,
+          },
+          select: { id: true },
+        });
+        ids[name] = row.id;
+      }
+      pageSlug = (await (db as any).landingPage.findUnique({
+        where: { id: shop.page.id }, select: { slug: true },
+      })).slug;
+    });
+  });
+
+  /** The rendered card of one offer: from its marker to the end of its label. */
+  const cardOf = (html: string, id: string) => {
+    const at = html.indexOf(`data-offer-id="${id}"`);
+    return at < 0 ? '' : html.slice(at, html.indexOf('</label>', at));
+  };
+
+  test('only offers the checkout will price are on the page, each with its delivery line', async () => {
+    const html = await fetch(`${BASE}/${erpSlug}/${pageSlug}`).then((r) => r.text());
+    assert.match(html, /data-testid="offer-picker"/);
+    for (const hidden of ['Off', 'Declined']) {
+      assert.ok(!html.includes(`${hidden} ${T}`), `${hidden} must not reach the page`);
+    }
+    // Same parcel: no extra fee.
+    assert.match(cardOf(html, ids.Same), /بدون رسوم توصيل إضافية/);
+    // Separate parcel, fixed: the fee itself, before any wilaya is chosen.
+    assert.match(cardOf(html, ids.Fixed), /طرد منفصل — رسوم توصيل إضافية: DA 250\.00/);
+    // Separate parcel, free.
+    assert.match(cardOf(html, ids.Free), /طرد منفصل — توصيله مجاني/);
+    // Separate parcel at the main order's fee: no wilaya yet, so it says the
+    // fee comes with the wilaya rather than inventing a number.
+    assert.match(cardOf(html, ids.Main), /طرد منفصل — برسوم توصيل إضافية تظهر بعد اختيار الولاية/);
+    // Nothing is pre-ticked: accepting is the customer's act.
+    assert.ok(!/<input[^>]*type="checkbox"[^>]*checked/.test(cardOf(html, ids.Main)));
+  });
+
+  test("the total the page quotes is the total the checkout charges", async () => {
+    // The page's own data path: the rows it loads, through the browser's quote.
+    const pageRows = await withTenant(erp.tenantId, (db) =>
+      (db as any).landingOffer.findMany({
+        where: { landingPageId: shop.page.id }, orderBy: { displayOrder: 'asc' },
+      }),
+    );
+    const accepted = [ids.Same, ids.Main, ids.Fixed, ids.Free, ids.Off, ids.Declined];
+    // HOME to the fixture wilaya costs 500; quantity 1 of the 4900 product.
+    const quote = quoteOffers(toStorefrontOffers(pageRows), accepted, 500);
+    const shownTotal = 4900 + 500 + quote.goods + quote.fees;
+    assert.equal(shownTotal, 4900 + 500 + (300 + 700 + 650 + 400) + (500 + 250 + 0));
+
+    const r = await checkout(erpSlug, shop, 'Quoted Customer', { quantity: 1, acceptedOfferIds: accepted });
+    assert.equal(r.status, 201);
+    const sale = await saleOf(r.body.data.id);
+    assert.equal(Number(sale.totalPrice), shownTotal);
+    assert.equal(Number(sale.shippingPrice), 500 + quote.fees);
+    // The receipt names the offers and says which arrive in a parcel of their own.
+    const thanks = await fetch(`${BASE}/${erpSlug}/thank-you/${r.body.data.id}`).then((x) => x.text());
+    for (const name of ['Same', 'Main', 'Fixed', 'Free']) assert.ok(thanks.includes(`${name} ${T}`), name);
+    assert.ok(!thanks.includes(`Declined ${T}`) && !thanks.includes(`Off ${T}`));
+    // Counted in the rendered markup only: Next inlines the server tree again
+    // in its flight scripts, which would count every line twice.
+    const markup = thanks.split('self.__next_f')[0];
+    assert.equal(markup.split('يصلك في طرد منفصل — رسوم التوصيل').length - 1, 3, 'three separate parcels');
   });
 });
 

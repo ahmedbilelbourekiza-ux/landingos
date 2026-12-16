@@ -145,6 +145,10 @@ export interface LandingPageData {
   // previously hardcoded all of this; it now renders from here so the admin's
   // arrangement is what customers actually see.
   orderForm: OrderFormConfig;
+  /** OFF.1 — the offers the order form shows, already limited to the ones the
+   *  checkout will price. Supplied by the PUBLIC page only; absent (the editor
+   *  preview) renders no offers. */
+  offers?: import("@/lib/landing/offer-quote").StorefrontOffer[];
 }
 
 // Variants are stored flat (one row per option value) to match Prisma, but

@@ -12,6 +12,8 @@ import {
   browserIntegrationsFrom,
 } from "@/lib/storefront/tracking";
 import { toLandingPageData, toThemeData } from "@/lib/landing/mappers";
+// OFF.1 — the offers the form may show: exactly the ones the checkout prices.
+import { toStorefrontOffers } from "@/lib/landing/offer-quote";
 // VAR.2 — the optional inventory gate's read side.
 import { variantLevelsFor } from "@/lib/erp/inventory-gate";
 import { LandingTemplate } from "@/components/landing/landing-template";
@@ -68,6 +70,12 @@ const load = cache(async (tenantSlug: string, pageSlug: string) => {
           theme: true,
           // LB.36 — the identity this page sells under, when it has one.
           brand: { select: { id: true, name: true, logo: true, slug: true, isVisible: true, site: true } },
+          /* OFF.1 — the offers the order form shows. Filtered in the query to
+           * the same two conditions `isOfferableAtCheckout` applies (and
+           * `toStorefrontOffers` applies again), so a switched-off offer's
+           * price and wording never reach the browser. Rides the same joined
+           * statement as the relations above: no extra round trip. */
+          offers: { where: { isActive: true, trigger: "ON_FORM" }, orderBy: { displayOrder: "asc" } },
         },
       });
 
@@ -287,6 +295,7 @@ export default async function StorefrontLandingPage({
             mapper compiles fine and throws at render. */}
         {(() => {
           const data = toLandingPageData(found.page, found.variantLevels);
+          data.offers = toStorefrontOffers(found.page.offers);
           const site = found.brandSite;
           // BS.1 — the brand's slogan rides the announcement bar on every
           // page of the brand, unless the page states its own announcement.
