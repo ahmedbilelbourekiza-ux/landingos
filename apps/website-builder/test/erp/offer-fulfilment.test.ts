@@ -603,7 +603,7 @@ describe('OFF.1 — the storefront shows each offer and its delivery before acce
 
   test("the total the page quotes is the total the checkout charges", async () => {
     // The page's own data path: the rows it loads, through the browser's quote.
-    const pageRows = await withTenant(erp.tenantId, (db) =>
+    const pageRows: Record<string, any>[] = await withTenant(erp.tenantId, (db) =>
       (db as any).landingOffer.findMany({
         where: { landingPageId: shop.page.id }, orderBy: { displayOrder: 'asc' },
       }),
