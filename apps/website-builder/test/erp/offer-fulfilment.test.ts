@@ -753,9 +753,10 @@ describe('OFF.1 — the decline step, page to charge', () => {
 
   test('the page shows the offer with a "no thanks", and keeps the fallback off screen', async () => {
     const html = await fetch(`${BASE}/${erpSlug}/${pageSlug}`).then((r) => r.text());
-    // The rendered markup only: the flight data after it carries the
-    // fallback's details for the browser to show after a "no thanks".
-    const markup = html.split('self.__next_f')[0];
+    // The rendered markup only, every script removed: the flight data carries
+    // the fallback's details for the browser to show after a "no thanks", and
+    // Next may stream some of it ahead of the form.
+    const markup = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
     assert.ok(markup.includes(`data-offer-id="${ids.Bracelet}"`));
     assert.ok(markup.includes(`data-offer-id="${ids.Strap}"`));
     assert.ok(!markup.includes(`data-offer-id="${ids.Box}"`), 'the fallback waits for a "no thanks"');
