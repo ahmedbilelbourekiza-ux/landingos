@@ -29,6 +29,12 @@ export interface DeliveryPrice {
   readonly wilayaId: number;
   readonly homePrice: Prisma.Decimal;
   readonly deskPrice: Prisma.Decimal | null;
+  /**
+   * True when this price was set on the page itself ("Delivery prices for this
+   * product") rather than inherited from the company's rates. Free shipping
+   * leaves these standing — see below.
+   */
+  readonly pagePrice: boolean;
 }
 
 /**
@@ -55,6 +61,7 @@ export async function deliveryPricesFor(
       wilayaId: row.wilayaId,
       homePrice: row.homePrice,
       deskPrice: row.deskPrice,
+      pagePrice: false,
     });
   }
 
@@ -72,6 +79,7 @@ export async function deliveryPricesFor(
       wilayaId: row.wilayaId,
       homePrice: row.homePrice,
       deskPrice: row.deskPrice,
+      pagePrice: true,
     });
   }
 
@@ -93,6 +101,16 @@ export async function deliveryPricesFor(
    * free shipping decides what delivery COSTS, never where the tenant will
    * deliver, and "an unpriced wilaya is undeliverable, not free" is the older
    * rule this must not quietly overturn.
+   *
+   * FREE, EXCEPT WHERE THE PAGE SAYS OTHERWISE. A price the merchant typed on
+   * THIS page is a deliberate statement about this product, and it outranks
+   * the switch: "free shipping, but these wilayas pay" is set up exactly that
+   * way — switch on, the paying wilayas listed under the page's own delivery
+   * prices. Zeroing those too made the list a dead letter: the merchant named
+   * the paying wilayas, the customer picked one, and the total still showed
+   * no delivery fee. Only the COMPANY's inherited rates are zeroed. A page
+   * price of 0 stays 0, so nothing is lost for a merchant who listed a wilaya
+   * just to make it free.
    */
   const setting = (await db.landingSetting.findUnique({
     where: { landingPageId },
@@ -101,10 +119,12 @@ export async function deliveryPricesFor(
 
   if (setting?.freeShipping) {
     for (const [wilayaId, row] of prices) {
+      if (row.pagePrice) continue;
       prices.set(wilayaId, {
         wilayaId,
         homePrice: zeroLike(row.homePrice),
         deskPrice: row.deskPrice === null ? null : zeroLike(row.deskPrice),
+        pagePrice: false,
       });
     }
   }

@@ -716,6 +716,87 @@ describe('the public destination list only offers what works', { skip }, () => {
         }));
     }
   });
+
+  test('free shipping with paying wilayas: a price set on the page still charges', async () => {
+    /* The way a merchant says "free, except these wilayas": switch on, and the
+       paying wilayas listed under the page's own delivery prices. Before the
+       fix the switch zeroed EVERY wilaya, those included — the customer picked
+       a paying wilaya and the total showed no delivery fee, and the order
+       charged none. The page's price must win, in the quote and the charge;
+       the company's inherited rates stay free. */
+    const second: { id: number } = await withTenant(tenantA, (db) =>
+      (db as any).wilaya.findFirst({
+        where: { id: { not: wilayaId } }, orderBy: { code: 'asc' }, select: { id: true },
+      }));
+    const quote = async () => {
+      const r = await get(`/api/storefront/${slugA}/wilayas?landingPageId=${publishedA}`);
+      assert.equal(r.status, 200);
+      return new Map<number, any>(r.body.data.items.map((w: any) => [w.id, w]));
+    };
+    const charge = async (who: string, wid: number, method: 'HOME' | 'DESK') => {
+      const r = await post(`/api/storefront/${slugA}/orders`, {
+        landingPageId: publishedA, customerName: who, phone: '0555000125',
+        wilayaId: wid, baladiaName: 'Somewhere', quantity: 1, shippingMethod: method,
+      });
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      const o: { shippingPrice: unknown; totalPrice: unknown } = await withTenant(tenantA, (db) =>
+        (db as any).salesOrder.findFirst({
+          where: { customerName: who }, select: { shippingPrice: true, totalPrice: true },
+        }));
+      return { shipping: String(o.shippingPrice), total: String(o.totalPrice) };
+    };
+
+    await withTenant(tenantA, async (db) => {
+      // A second destination at the company's rate — the one that goes free.
+      await (db as any).tenantDeliveryPrice.create({
+        data: { tenantId: tenantA, wilayaId: second.id, homePrice: 600, deskPrice: 350 },
+      });
+      // The paying wilaya, priced on the page.
+      await (db as any).landingDeliveryPrice.create({
+        data: { tenantId: tenantA, landingPageId: publishedA, wilayaId, homePrice: 700, deskPrice: 400 },
+      });
+      // Stop desk on too, so the desk price is checked as well as home.
+      await (db as any).landingSetting.upsert({
+        where: { landingPageId: publishedA },
+        update: { freeShipping: true, stopDeskEnabled: true },
+        create: { landingPageId: publishedA, tenantId: tenantA, freeShipping: true, stopDeskEnabled: true },
+      });
+    });
+
+    try {
+      const q = await quote();
+      assert.equal(q.get(wilayaId)?.homePrice, '700', 'the paying wilaya is quoted its page price');
+      assert.equal(q.get(wilayaId)?.deskPrice, '400');
+      assert.equal(q.get(wilayaId)?.pagePrice, true, 'and marked as priced on the page');
+      assert.equal(q.get(second.id)?.homePrice, '0', 'an inherited rate goes free');
+      assert.equal(q.get(second.id)?.deskPrice, '0');
+      assert.equal(q.get(second.id)?.pagePrice, false);
+
+      // The charge agrees with the quote, home and desk, and the total carries it.
+      assert.deepEqual(await charge(`Paying Home ${stamp}`, wilayaId, 'HOME'), { shipping: '700', total: '3700' });
+      assert.deepEqual(await charge(`Paying Desk ${stamp}`, wilayaId, 'DESK'), { shipping: '400', total: '3400' });
+      assert.deepEqual(await charge(`Free Other ${stamp}`, second.id, 'HOME'), { shipping: '0', total: '3000' });
+
+      // With the switch OFF the page price still applies, and the other
+      // wilaya goes back to the company's rate — the list means the same
+      // thing either way.
+      await withTenant(tenantA, (db) =>
+        (db as any).landingSetting.update({
+          where: { landingPageId: publishedA }, data: { freeShipping: false },
+        }));
+      const off = await quote();
+      assert.equal(off.get(wilayaId)?.homePrice, '700');
+      assert.equal(off.get(second.id)?.homePrice, '600');
+    } finally {
+      await withTenant(tenantA, async (db) => {
+        await (db as any).landingSetting.update({
+          where: { landingPageId: publishedA }, data: { freeShipping: false, stopDeskEnabled: false },
+        });
+        await (db as any).landingDeliveryPrice.deleteMany({ where: { landingPageId: publishedA } });
+        await (db as any).tenantDeliveryPrice.deleteMany({ where: { wilayaId: second.id } });
+      });
+    }
+  });
 });
 
 describe('abandoned-checkout capture fails silently', { skip }, () => {

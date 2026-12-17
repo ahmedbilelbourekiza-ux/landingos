@@ -29,10 +29,12 @@ export function PreviewContent({
   device,
   theme,
   preview,
+  landingId,
 }: {
   device: PreviewDevice;
   theme: LandingThemeData;
   preview: PreviewState;
+  landingId?: string;
 }) {
   const isMobile = device === "mobile";
 
@@ -55,7 +57,7 @@ export function PreviewContent({
           <PreviewVariants preview={preview} />
           <PreviewCTA preview={preview} />
         </div>
-        <PreviewOrderForm preview={preview} />
+        <PreviewOrderForm preview={preview} landingId={landingId} />
       </ThemeProvider>
     </div>
   );

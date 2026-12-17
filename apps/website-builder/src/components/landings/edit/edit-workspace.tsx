@@ -197,6 +197,7 @@ export function EditWorkspace({
           <div className="hidden lg:block">
             <PreviewPanel
               preview={preview}
+              landingId={landingId}
               publicPath={publicPath}
               isPublished={publishStatus === "PUBLISHED"}
             />

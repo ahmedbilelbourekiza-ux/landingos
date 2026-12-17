@@ -66,6 +66,10 @@ export async function GET(
         // its way to the browser (M-06).
         homePrice: String(p.homePrice),
         deskPrice: p.deskPrice == null ? null : String(p.deskPrice),
+        // Set on this page rather than inherited: free shipping leaves it
+        // standing. The editor's previews read it to follow an UNSAVED
+        // free-shipping switch the same way the server will.
+        pagePrice: p.pagePrice === true,
       };
     });
   });
