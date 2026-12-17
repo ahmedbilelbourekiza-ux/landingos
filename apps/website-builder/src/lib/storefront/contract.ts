@@ -245,4 +245,6 @@ export interface WilayaItem {
   /** Decimal strings — a price never passes through a JS float (M-06). */
   homePrice: string;
   deskPrice: string | null;
+  /** Priced on this page, not inherited — free shipping does not zero it. */
+  pagePrice?: boolean;
 }

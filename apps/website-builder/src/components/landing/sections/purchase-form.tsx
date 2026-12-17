@@ -255,9 +255,12 @@ export function PurchaseForm({
         // The drawer follows the editor's unsaved free-shipping switch too.
         const free = previewQuote?.freeShipping === true;
         for (const w of items) {
+          // A wilaya priced on this page keeps its price under free shipping,
+          // exactly as `deliveryPricesFor` does when the order is charged.
+          const zero = free && !w.pagePrice;
           map[w.id] = {
-            home: w.homePrice == null ? null : free ? 0 : Number(w.homePrice),
-            desk: w.deskPrice == null ? null : free ? 0 : Number(w.deskPrice),
+            home: w.homePrice == null ? null : zero ? 0 : Number(w.homePrice),
+            desk: w.deskPrice == null ? null : zero ? 0 : Number(w.deskPrice),
           };
         }
         setPrices(map);

@@ -23,7 +23,14 @@ import type { WilayaItem } from "@/lib/storefront/contract";
 // offers exactly the wilayas a customer would see, communes included. The
 // console delivery-prices endpoint it used before carries no communes and a
 // different shape, which is how the preview crashed (B-05).
-export function PreviewOrderForm({ preview }: { preview: PreviewState }) {
+export function PreviewOrderForm({
+  preview,
+  landingId,
+}: {
+  preview: PreviewState;
+  /** Quotes THIS page's own delivery prices, not only the company's. */
+  landingId?: string;
+}) {
   const t = useTranslations();
   // Bound to this tenant's storefront API by StorefrontApiProvider.
   const api = useStorefrontApi();
@@ -32,19 +39,30 @@ export function PreviewOrderForm({ preview }: { preview: PreviewState }) {
   const [selectedWilaya, setSelectedWilaya] = React.useState<number | "">("");
   const [selectedBaladia, setSelectedBaladia] = React.useState<number | "">("");
   const [deliveryPrices, setDeliveryPrices] = React.useState<Record<number, number>>({});
+  // Wilayas priced on this page — free shipping does not zero them.
+  const [pagePriced, setPagePriced] = React.useState<Set<number>>(new Set());
 
   React.useEffect(() => {
-    fetch(api("/wilayas"))
+    fetch(
+      api(
+        landingId
+          ? `/wilayas?landingPageId=${encodeURIComponent(landingId)}`
+          : "/wilayas",
+      ),
+    )
       .then((r) => r.json())
       .then((json) => {
         if (!json?.success || !Array.isArray(json.data?.items)) return;
         const items: WilayaItem[] = json.data.items;
         setWilayas(items);
         const map: Record<number, number> = {};
+        const own = new Set<number>();
         for (const w of items) {
           if (w.homePrice != null) map[w.id] = Number(w.homePrice);
+          if (w.pagePrice) own.add(w.id);
         }
         setDeliveryPrices(map);
+        setPagePriced(own);
       })
       .catch(() => {
         // The preview renders with an empty destination list rather than
@@ -69,7 +87,12 @@ export function PreviewOrderForm({ preview }: { preview: PreviewState }) {
   // picked a wilaya in the preview and saw the company's price — and reasonably
   // concluded free shipping did not work. (The live storefront always zeroed
   // it, through `deliveryPricesFor`.)
-  const freeShipping = preview.shipping.freeShipping;
+  //
+  // A wilaya priced on THIS page keeps its price under free shipping — that is
+  // how a merchant says "free, except these wilayas" — so the preview zeroes
+  // only the company's inherited rates, exactly as `deliveryPricesFor` does.
+  const freeShipping =
+    preview.shipping.freeShipping && !pagePriced.has(Number(selectedWilaya));
   const shipping = freeShipping ? 0 : deliveryPrices[Number(selectedWilaya)] ?? 0;
 
   // Compute effective price (base + variant extras + shipping)

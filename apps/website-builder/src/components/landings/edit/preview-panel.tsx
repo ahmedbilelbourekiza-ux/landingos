@@ -22,8 +22,11 @@ export function PreviewPanel({
   preview,
   publicPath,
   isPublished,
+  landingId,
 }: {
   preview: PreviewState;
+  /** For the delivery quote: this page's own prices, not only the company's. */
+  landingId?: string;
   /** The page's public path on this platform, e.g. `/acme/winter-jacket`. */
   publicPath: string;
   isPublished: boolean;
@@ -42,7 +45,7 @@ export function PreviewPanel({
           <PreviewDeviceToggle value={device} onChange={setDevice} />
         </div>
 
-        <PreviewContent device={device} theme={theme} preview={preview} />
+        <PreviewContent device={device} theme={theme} preview={preview} landingId={landingId} />
 
         {isPublished && (
           <Button variant="outline" size="sm" asChild>
