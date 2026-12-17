@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   blankOffer,
+  declinedOfferIndex,
   firstOfferProblem,
   fromApi,
   isMoney,
@@ -84,13 +85,31 @@ describe('OFF.1 editor — the delivery choice maps onto the fee column', () => 
     });
   });
 
-  test('the "after a declined offer" choice is hidden until the decline step exists', () => {
-    // A new offer is shown on the order form and offers no other choice.
+  test('the "after a declined offer" choice is on every offer but the first', () => {
     assert.equal(blankOffer().trigger, 'ON_FORM');
-    assert.equal(triggerChoiceShown(blankOffer()), false);
-    // An offer that already carries ON_DECLINE keeps the field, so it can be
-    // switched back rather than stay invisible on the storefront.
-    assert.equal(triggerChoiceShown({ trigger: 'ON_DECLINE' }), true);
+    // The first offer has nothing above it to decline.
+    assert.equal(triggerChoiceShown(blankOffer(), 0), false);
+    assert.equal(triggerChoiceShown(blankOffer(), 1), true);
+    // A first offer that already carries ON_DECLINE (moved up) keeps the
+    // field, so it can be switched back.
+    assert.equal(triggerChoiceShown({ trigger: 'ON_DECLINE' }, 0), true);
+  });
+
+  test('each fallback names the offer it replaces: the nearest live one above', () => {
+    const r = (trigger: 'ON_FORM' | 'ON_DECLINE', isActive = true) => ({ trigger, isActive });
+    const rows = [r('ON_FORM'), r('ON_DECLINE'), r('ON_DECLINE', false), r('ON_DECLINE'), r('ON_FORM'), r('ON_DECLINE')];
+    assert.equal(declinedOfferIndex(rows, 1), 0);
+    assert.equal(declinedOfferIndex(rows, 3), 1, 'the paused fallback between is skipped');
+    assert.equal(declinedOfferIndex(rows, 5), 4);
+    assert.equal(declinedOfferIndex([r('ON_DECLINE')], 0), null);
+    // A paused head is still named: the merchant paused it, the row is not broken.
+    assert.equal(declinedOfferIndex([r('ON_FORM', false), r('ON_DECLINE')], 1), 0);
+  });
+
+  test('a fallback with no order-form offer above it cannot be saved', () => {
+    const bad = [row({ trigger: 'ON_DECLINE' }), row({})];
+    assert.equal(firstOfferProblem(bad), 'builder.editor.offerDeclineNeedsOffer');
+    assert.equal(firstOfferProblem([row({}), row({ trigger: 'ON_DECLINE' })]), null);
   });
 
   test('an unknown kind, trigger or fulfilment from the API falls back to the safe default', () => {

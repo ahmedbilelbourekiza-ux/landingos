@@ -623,6 +623,8 @@
       "offerTrigger": "متى يظهر",
       "offerTriggerON_FORM": "في استمارة الطلب",
       "offerTriggerON_DECLINE": "إذا رفض العميل العرض السابق",
+      "offerDeclineReplaces": "يظهر مكان العرض رقم {n} عندما يضغط العميل على «لا شكراً».",
+      "offerDeclineNeedsOffer": "العرض الذي يظهر «إذا رفض العميل العرض السابق» يحتاج إلى عرض في استمارة الطلب فوقه.",
       "offerProduct": "المنتج المعروض",
       "offerProductPick": "اختر إحدى صفحاتك…",
       "offerProductNone": "غير مرتبط بصفحة",

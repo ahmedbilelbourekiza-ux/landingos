@@ -711,3 +711,87 @@ describe('OFF.1 — the guards around the offer fulfilments', () => {
     assert.equal(await stockOf(mainProductId), 5);
   });
 });
+
+/* -----------------------------------------------------------------------------
+ * The decline step: "no thanks" shows the fallback in the offer's place
+ * -------------------------------------------------------------------------- */
+
+describe('OFF.1 — the decline step, page to charge', () => {
+  let shop: Storefront;
+  let pageSlug = '';
+  const ids: Record<string, string> = {};
+  const T = uid();
+
+  before(async () => {
+    if (skip) return;
+    shop = await storefront(erp.tenantId);
+    // Bracelet on the form; if declined, a gift box (its own parcel, fixed
+    // fee 150); and an unrelated strap with no fallback.
+    const offers = [
+      ['Bracelet', 'ON_FORM', 300, 'SAME_ORDER', null],
+      ['Box', 'ON_DECLINE', 100, 'OWN_ORDER', 150],
+      ['Strap', 'ON_FORM', 200, 'SAME_ORDER', null],
+    ] as const;
+    await withTenant(erp.tenantId, async (db) => {
+      for (const [i, [name, trigger, price, fulfilment, fee]] of offers.entries()) {
+        const row = await (db as any).landingOffer.create({
+          data: {
+            tenantId: erp.tenantId, landingPageId: shop.page.id,
+            kind: trigger === 'ON_DECLINE' ? 'DOWNSELL' : 'UPSELL', trigger,
+            targetTitle: `${name} ${T}`, price, fulfilment, ownParcelDeliveryFee: fee,
+            isActive: true, displayOrder: i,
+          },
+          select: { id: true },
+        });
+        ids[name] = row.id;
+      }
+      pageSlug = (await (db as any).landingPage.findUnique({
+        where: { id: shop.page.id }, select: { slug: true },
+      })).slug;
+    });
+  });
+
+  test('the page shows the offer with a "no thanks", and keeps the fallback off screen', async () => {
+    const html = await fetch(`${BASE}/${erpSlug}/${pageSlug}`).then((r) => r.text());
+    // The rendered markup only: the flight data after it carries the
+    // fallback's details for the browser to show after a "no thanks".
+    const markup = html.split('self.__next_f')[0];
+    assert.ok(markup.includes(`data-offer-id="${ids.Bracelet}"`));
+    assert.ok(markup.includes(`data-offer-id="${ids.Strap}"`));
+    assert.ok(!markup.includes(`data-offer-id="${ids.Box}"`), 'the fallback waits for a "no thanks"');
+    // One "no thanks", on the offer that has a fallback; none on the strap.
+    assert.equal(markup.split('data-testid="offer-decline"').length - 1, 1);
+    const bracelet = markup.indexOf(`data-offer-id="${ids.Bracelet}"`);
+    const strap = markup.indexOf(`data-offer-id="${ids.Strap}"`);
+    const decline = markup.indexOf('data-testid="offer-decline"');
+    assert.ok(bracelet < decline && decline < strap, 'the button sits under the bracelet');
+    assert.match(markup, /لا شكراً/);
+    // The fallback reaches the browser, ready to replace the card.
+    assert.ok(html.includes(`Box ${T}`));
+  });
+
+  test('declined, then the fallback accepted: its price and its own parcel fee are charged', async () => {
+    const r = await checkout(erpSlug, shop, 'Decline Customer', {
+      quantity: 1, acceptedOfferIds: [ids.Box, ids.Strap],
+    });
+    assert.equal(r.status, 201);
+    const sale = await saleOf(r.body.data.id);
+    // 4900 + 500 home delivery + box 100 + strap 200 + box parcel 150.
+    assert.equal(Number(sale.totalPrice), 4900 + 500 + 100 + 200 + 150);
+    assert.equal(Number(sale.shippingPrice), 500 + 150);
+    assert.deepEqual(
+      (sale.offerLines as { offerId: string }[]).map((l) => l.offerId).sort(),
+      [ids.Box, ids.Strap].sort(),
+    );
+  });
+
+  test('a body naming an offer and its fallback is charged for the offer only', async () => {
+    const r = await checkout(erpSlug, shop, 'Both Customer', {
+      quantity: 1, acceptedOfferIds: [ids.Bracelet, ids.Box],
+    });
+    assert.equal(r.status, 201);
+    const sale = await saleOf(r.body.data.id);
+    assert.equal(Number(sale.totalPrice), 4900 + 500 + 300);
+    assert.deepEqual((sale.offerLines as { offerId: string }[]).map((l) => l.offerId), [ids.Bracelet]);
+  });
+});

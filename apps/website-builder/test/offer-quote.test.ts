@@ -5,10 +5,12 @@ import { Prisma } from '@landingos/db';
 
 import { priceAcceptedOffers } from '../src/lib/landing/offers.ts';
 import {
-  isOfferableAtCheckout,
+  acceptedOffers,
+  offerChains,
   offerParcelFee,
   quoteOffers,
   toStorefrontOffers,
+  visibleOfferSteps,
 } from '../src/lib/landing/offer-quote.ts';
 
 /* =============================================================================
@@ -39,12 +41,12 @@ describe('OFF.1 storefront — which offers the page shows', () => {
   test('exactly the ones the checkout will price: on, and on the form', () => {
     assert.deepEqual(shown.map((o) => o.id), ['same', 'main', 'fixed', 'free']);
     assert.deepEqual(
-      rows.filter((r) => isOfferableAtCheckout(r)).map((r) => r.id),
+      offerChains(rows).flat().map((r) => r.id),
       shown.map((o) => o.id),
     );
   });
 
-  test('a switched-off or after-decline offer is dropped by the checkout too, even if posted', () => {
+  test('a switched-off offer, and the fallback under it, are dropped by the checkout too, even if posted', () => {
     const priced = priceAcceptedOffers(rows, ['off', 'declined'], D(500));
     assert.equal(priced.lines.length, 0);
     assert.equal(priced.total.toString(), '0');
@@ -119,13 +121,107 @@ describe('OFF.1 storefront — what the page totals is what the checkout charges
   test('decimal prices sum without float noise', () => {
     const q = quoteOffers(
       [
-        { ...shown[2], id: 'a', price: 0.1 },
-        { ...shown[2], id: 'b', price: 0.2, ownParcelDeliveryFee: 0.1 },
+        { ...shown[2], id: 'a', chainId: 'a', price: 0.1 },
+        { ...shown[2], id: 'b', chainId: 'b', price: 0.2, ownParcelDeliveryFee: 0.1 },
       ],
       ['a', 'b'],
       500,
     );
     assert.equal(q.goods, 0.3);
     assert.equal(q.fees, 250.1);
+  });
+});
+
+/* -----------------------------------------------------------------------------
+ * The decline step: "no thanks" on an offer shows the next one in its place
+ * -------------------------------------------------------------------------- */
+
+const row = (id: string, trigger: string, extra: Record<string, unknown> = {}) => ({
+  id, kind: trigger === 'ON_DECLINE' ? 'DOWNSELL' : 'UPSELL', targetTitle: id, price: D(100),
+  fulfilment: 'SAME_ORDER', ownParcelDeliveryFee: null, isActive: true, trigger, targetPageId: null,
+  ...extra,
+});
+
+/* watch (1000 on the page) → bracelet 300 → gift box 100 (separate parcel,
+ * fixed 150); then an unrelated strap with no fallback. */
+const chainRows = [
+  row('bracelet', 'ON_FORM', { price: D(300) }),
+  row('box', 'ON_DECLINE', { price: D(100), fulfilment: 'OWN_ORDER', ownParcelDeliveryFee: D(150) }),
+  row('pouch', 'ON_DECLINE', { price: D(50) }),
+  row('strap', 'ON_FORM', { price: D(200) }),
+];
+const chainShown = toStorefrontOffers(chainRows);
+const ids = (xs: readonly { id: string }[]) => xs.map((x) => x.id);
+
+describe('OFF.1 decline step — which offer replaces which', () => {
+  test('each ON_DECLINE offer joins the chain of the ON_FORM offer above it', () => {
+    assert.deepEqual(offerChains(chainRows).map(ids), [['bracelet', 'box', 'pouch'], ['strap']]);
+    assert.deepEqual(
+      chainShown.map((o) => [o.id, o.chainId]),
+      [['bracelet', 'bracelet'], ['box', 'bracelet'], ['pouch', 'bracelet'], ['strap', 'strap']],
+    );
+  });
+
+  test('a paused fallback is skipped, and the chain carries on past it', () => {
+    const r = [row('a', 'ON_FORM'), row('b', 'ON_DECLINE', { isActive: false }), row('c', 'ON_DECLINE')];
+    assert.deepEqual(offerChains(r).map(ids), [['a', 'c']]);
+  });
+
+  test('a fallback whose offer is switched off, missing, or post-purchase is never shown', () => {
+    assert.deepEqual(offerChains([row('x', 'ON_DECLINE'), row('a', 'ON_FORM')]).map(ids), [['a']]);
+    assert.deepEqual(
+      offerChains([row('a', 'ON_FORM', { isActive: false }), row('b', 'ON_DECLINE')]).map(ids),
+      [],
+      'the offer it replaces is off, so nothing can be declined to reach it',
+    );
+    assert.deepEqual(
+      offerChains([row('a', 'ON_FORM'), row('later', 'AFTER_ORDER'), row('b', 'ON_DECLINE')]).map(ids),
+      [['a']],
+    );
+  });
+});
+
+describe('OFF.1 decline step — what the form shows', () => {
+  const steps = (declined: string[]) =>
+    visibleOfferSteps(chainShown, new Set(declined)).map((s) => [s.offer.id, s.hasFallback]);
+
+  test('first the head of each chain; "no thanks" only where a fallback exists', () => {
+    assert.deepEqual(steps([]), [['bracelet', true], ['strap', false]]);
+  });
+
+  test('each "no thanks" shows the next offer of that chain in its place', () => {
+    assert.deepEqual(steps(['bracelet']), [['box', true], ['strap', false]]);
+    assert.deepEqual(steps(['bracelet', 'box']), [['pouch', false], ['strap', false]]);
+  });
+
+  test('a chain declined to the end shows nothing; the others stay', () => {
+    assert.deepEqual(steps(['bracelet', 'box', 'pouch']), [['strap', false]]);
+  });
+});
+
+describe('OFF.1 decline step — one offer per chain, on both sides', () => {
+  const cases: Array<[string, string[], string[]]> = [
+    ['the first offer, accepted', ['bracelet'], ['bracelet']],
+    ['declined once, the fallback accepted', ['box'], ['box']],
+    ['declined twice, the last fallback accepted', ['pouch', 'strap'], ['pouch', 'strap']],
+    ['a body naming an offer AND its fallback gets the first only', ['box', 'bracelet'], ['bracelet']],
+    ['two fallbacks of one chain: the earlier', ['pouch', 'box'], ['box']],
+  ];
+  for (const [name, accepted, bought] of cases) {
+    test(name, () => {
+      assert.deepEqual(ids(acceptedOffers(chainRows, accepted)), bought);
+      const priced = priceAcceptedOffers(chainRows, accepted, D(500));
+      const quote = quoteOffers(chainShown, accepted, 500);
+      assert.deepEqual(priced.lines.map((l) => l.offerId), bought);
+      assert.deepEqual(quote.lines.map((l) => l.id), bought);
+      assert.equal(quote.goods, Number(priced.total.toString()));
+      assert.equal(quote.fees, Number(priced.deliveryTotal.toString()));
+    });
+  }
+
+  test("the fallback's own price and parcel fee are what is charged", () => {
+    const priced = priceAcceptedOffers(chainRows, ['box'], D(500));
+    assert.equal(priced.total.toString(), '100');
+    assert.equal(priced.deliveryTotal.toString(), '150');
   });
 });

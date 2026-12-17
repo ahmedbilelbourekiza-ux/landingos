@@ -70,12 +70,14 @@ const load = cache(async (tenantSlug: string, pageSlug: string) => {
           theme: true,
           // LB.36 — the identity this page sells under, when it has one.
           brand: { select: { id: true, name: true, logo: true, slug: true, isVisible: true, site: true } },
-          /* OFF.1 — the offers the order form shows. Filtered in the query to
-           * the same two conditions `isOfferableAtCheckout` applies (and
-           * `toStorefrontOffers` applies again), so a switched-off offer's
-           * price and wording never reach the browser. Rides the same joined
-           * statement as the relations above: no extra round trip. */
-          offers: { where: { isActive: true, trigger: "ON_FORM" }, orderBy: { displayOrder: "asc" } },
+          /* OFF.1 — the offers the order form shows. EVERY row, in display
+           * order, because the decline chains are read from the list itself:
+           * a switched-off offer still ends the chain above it
+           * (`offerChains`). Nothing reaches the browser unfiltered:
+           * `toStorefrontOffers` keeps only what the checkout would price,
+           * and it runs here, on the server. Rides the same joined statement
+           * as the relations above: no extra round trip. */
+          offers: { orderBy: { displayOrder: "asc" } },
         },
       });
 

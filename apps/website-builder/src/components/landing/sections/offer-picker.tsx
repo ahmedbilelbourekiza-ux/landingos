@@ -6,7 +6,7 @@ import { Check, Package, PackagePlus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatPrice } from "@/lib/landing/format";
 import { STOREFRONT_COPY } from "@/lib/landing/mock-order-form";
-import { offerParcelFee, type StorefrontOffer } from "@/lib/landing/offer-quote";
+import { offerParcelFee, type OfferStep, type StorefrontOffer } from "@/lib/landing/offer-quote";
 
 /* =============================================================================
  * OFF.1 — the offers on the order form.
@@ -22,6 +22,13 @@ import { offerParcelFee, type StorefrontOffer } from "@/lib/landing/offer-quote"
  *                               button only ever add a KNOWN fee, and the form
  *                               cannot be sent without a wilaya).
  *
+ * THE DECLINE STEP: an offer with a fallback (an ON_DECLINE offer after it in
+ * the merchant's list) carries a "no thanks" button. Pressing it replaces the
+ * card with the fallback, so one card of a chain is on screen at a time and
+ * the customer can only ever accept one of them, which is what the checkout
+ * honours too (`acceptedOffers`). An offer with no fallback has no button:
+ * leaving its box unticked already says no.
+ *
  * Arabic and right-to-left like the rest of the storefront form, whose copy is
  * fixed Arabic (`STOREFRONT_COPY`), not the console's catalogue.
  * ========================================================================== */
@@ -34,6 +41,7 @@ export const OFFER_COPY = {
   ownParcelFree: "يصلك في طرد منفصل — توصيله مجاني",
   ownParcelPending: "يصلك في طرد منفصل — برسوم توصيل إضافية تظهر بعد اختيار الولاية",
   summaryFee: (title: string) => `توصيل الطرد المنفصل (${title})`,
+  decline: "لا شكراً",
 } as const;
 
 /** The delivery line printed on an offer's card. */
@@ -50,30 +58,36 @@ export function offerDeliveryLine(
 }
 
 export function OfferPicker({
-  offers,
+  steps,
   accepted,
   onToggle,
+  onDecline,
   mainShipping,
   currency,
 }: {
-  offers: readonly StorefrontOffer[];
+  /** One step per chain: the offer on screen now (`visibleOfferSteps`). */
+  steps: readonly OfferStep[];
   accepted: ReadonlySet<string>;
   onToggle: (id: string, on: boolean) => void;
+  /** "No thanks" on a step with a fallback: show the next offer in its place. */
+  onDecline: (id: string) => void;
   mainShipping: number | null;
   currency: string;
 }) {
-  if (offers.length === 0) return null;
+  if (steps.length === 0) return null;
   return (
     <fieldset className="flex flex-col gap-2" dir="rtl" data-testid="offer-picker">
       <legend className="mb-1.5 text-sm font-semibold">{OFFER_COPY.heading}</legend>
-      {offers.map((offer) => {
+      {steps.map(({ offer, hasFallback }) => {
         const on = accepted.has(offer.id);
         const own = offer.fulfilment === "OWN_ORDER";
         const DeliveryIcon = own ? PackagePlus : Package;
         const inputId = `offer-${offer.id}`;
         return (
+          // Keyed by chain, not offer: the fallback takes the declined card's
+          // place, rather than a new card appearing somewhere else.
+          <div key={offer.chainId} className="flex flex-col gap-1">
           <label
-            key={offer.id}
             htmlFor={inputId}
             data-offer-id={offer.id}
             className={cn(
@@ -153,6 +167,19 @@ export function OfferPicker({
               <span className="sr-only">{OFFER_COPY.add}</span>
             </span>
           </label>
+          {hasFallback && !on && (
+            // Outside the label, so pressing it never ticks the box.
+            <button
+              type="button"
+              className="self-start px-1 text-xs underline underline-offset-2"
+              style={{ color: "var(--theme-text-muted)" }}
+              onClick={() => onDecline(offer.id)}
+              data-testid="offer-decline"
+            >
+              {OFFER_COPY.decline}
+            </button>
+          )}
+          </div>
         );
       })}
     </fieldset>

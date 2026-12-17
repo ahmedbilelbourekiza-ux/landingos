@@ -26,7 +26,7 @@ import type { ShippingMethod } from "@/types/landing";
 import { useStorefrontApi, useStorefrontHref } from "@/lib/storefront/api-base";
 import { readVisitorId, readVisitSource } from "@/components/landing/visit-beacon";
 import type { CheckoutBodyInput, CheckoutSuccess, WilayaItem } from "@/lib/storefront/contract";
-import { quoteOffers, type StorefrontOffer } from "@/lib/landing/offer-quote";
+import { quoteOffers, visibleOfferSteps, type StorefrontOffer } from "@/lib/landing/offer-quote";
 import { OfferPicker, OfferSummaryRows } from "./offer-picker";
 
 // The customer-facing checkout.
@@ -182,6 +182,22 @@ export function PurchaseForm({
       return next;
     });
   }, []);
+  // OFF.1 decline step: the offers this customer said "no thanks" to. Each one
+  // hides its card and shows the next offer of its chain in its place.
+  const [declinedOffers, setDeclinedOffers] = React.useState<ReadonlySet<string>>(() => new Set());
+  const declineOffer = React.useCallback((id: string) => {
+    setDeclinedOffers((prev) => new Set(prev).add(id));
+    setAcceptedOffers((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  }, []);
+  const offerSteps = React.useMemo(
+    () => visibleOfferSteps(offers, declinedOffers),
+    [offers, declinedOffers],
+  );
 
   const fieldOrder = React.useMemo(() => normalizeOrder(config.order), [config.order]);
 
@@ -325,8 +341,13 @@ export function PurchaseForm({
   /* OFF.1 — what the ticked offers add: each offer once, and each separate
    * parcel's own delivery fee, worked out by the checkout's rule against THIS
    * main fee (the same resolver's figure). A fee still waiting on the wilaya
-   * adds nothing yet — the form cannot be sent before it is known. */
-  const offerQuote = quoteOffers(offers, acceptedOffers, shipping);
+   * adds nothing yet — the form cannot be sent before it is known. Only the
+   * cards on screen count: a declined offer can no longer be bought. */
+  const offerQuote = quoteOffers(
+    offerSteps.map((step) => step.offer),
+    acceptedOffers,
+    shipping,
+  );
   const grandTotal = subtotal + (shipping ?? 0) + offerQuote.goods + offerQuote.fees;
 
   const onSubmit = handleSubmit(async (values) => {
@@ -593,9 +614,10 @@ export function PurchaseForm({
       )}
 
       <OfferPicker
-        offers={offers}
+        steps={offerSteps}
         accepted={acceptedOffers}
         onToggle={toggleOffer}
+        onDecline={declineOffer}
         mainShipping={shipping}
         currency={currency}
       />

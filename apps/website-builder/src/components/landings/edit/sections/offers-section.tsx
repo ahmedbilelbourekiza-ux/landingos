@@ -50,6 +50,7 @@ import {
   KINDS,
   TRIGGERS,
   triggerChoiceShown,
+  declinedOfferIndex,
   MAX_OFFERS,
   blankOffer,
   firstOfferProblem,
@@ -105,6 +106,7 @@ function OfferCard({
   row,
   index,
   count,
+  replaces,
   pages,
   onChange,
   onMove,
@@ -112,6 +114,8 @@ function OfferCard({
 }: {
   row: OfferRow;
   index: number;
+  /** ON_DECLINE only: the index of the offer this one stands in for, or null. */
+  replaces: number | null;
   count: number;
   pages: readonly PageOption[];
   onChange: (key: string, patch: Partial<OfferRow>) => void;
@@ -219,8 +223,8 @@ function OfferCard({
             ))}
           </select>
         </label>
-        {/* Hidden until the decline step exists — see `triggerChoiceShown`. */}
-        {triggerChoiceShown(row) && (
+        {/* Not on the first offer: nothing above it to decline. */}
+        {triggerChoiceShown(row, index) && (
         <label className="flex flex-col gap-1 text-xs font-medium" htmlFor={id("trigger")}>
           {t("builder.editor.offerTrigger")}
           <select
@@ -235,6 +239,16 @@ function OfferCard({
               </option>
             ))}
           </select>
+          {row.trigger === "ON_DECLINE" && (
+            <span
+              className={cn("font-normal", replaces === null ? "text-destructive" : "text-muted-foreground")}
+              data-testid="offer-decline-hint"
+            >
+              {replaces === null
+                ? t("builder.editor.offerDeclineNeedsOffer")
+                : t("builder.editor.offerDeclineReplaces", { n: replaces + 1 })}
+            </span>
+          )}
         </label>
         )}
       </div>
@@ -493,6 +507,7 @@ export function OffersSection({ landingId }: { landingId: string }) {
                 row={row}
                 index={i}
                 count={rows.length}
+                replaces={row.trigger === "ON_DECLINE" ? declinedOfferIndex(rows, i) : null}
                 pages={pages}
                 onChange={change}
                 onMove={move}

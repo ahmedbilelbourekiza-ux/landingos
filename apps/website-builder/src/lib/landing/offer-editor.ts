@@ -19,16 +19,38 @@ export const TRIGGERS: readonly Trigger[] = ["ON_FORM", "ON_DECLINE"];
 /**
  * Whether the editor shows the "when to offer it" choice for this offer.
  *
- * "After a declined offer" (ON_DECLINE) needs a decline step the order form
- * does not have yet: the checkout never prices such an offer and the
- * storefront never shows it, so letting a merchant pick it would make the
- * offer silently vanish. Until that step exists every offer is ON_FORM and
- * the choice is hidden. It stays visible only on an offer that ALREADY carries
- * ON_DECLINE, so that offer can be switched back rather than stay invisible.
+ * "If the customer declines the previous offer" (ON_DECLINE) means the offer
+ * ABOVE it in this list: the storefront shows it in that offer's place when
+ * the customer presses "no thanks" (`offerChains`). The first offer has
+ * nothing above it, so it gets the choice only if it already carries
+ * ON_DECLINE (moved up, say), so the merchant can switch it back.
  */
-export function triggerChoiceShown(row: { trigger: Trigger }): boolean {
-  return row.trigger !== "ON_FORM";
+export function triggerChoiceShown(row: { trigger: Trigger }, index: number): boolean {
+  return index > 0 || row.trigger !== "ON_FORM";
 }
+
+/**
+ * The offer an ON_DECLINE row stands in for: the nearest row above it that
+ * the customer would see first. Inactive ON_DECLINE rows are skipped, as the
+ * storefront skips them. Returns that row's index, or null when the chain
+ * has no ON_FORM offer at its head, so nothing can be declined to reach it.
+ * An inactive ON_FORM head still counts here: the merchant paused it, and
+ * the editor names it rather than calling the row broken.
+ */
+export function declinedOfferIndex(
+  rows: readonly Pick<OfferRow, "trigger" | "isActive">[],
+  index: number,
+): number | null {
+  let replaces: number | null = null;
+  for (let i = index - 1; i >= 0; i--) {
+    const r = rows[i];
+    if (r.trigger === "ON_DECLINE" && !r.isActive) continue;
+    if (replaces === null) replaces = i;
+    if (r.trigger === "ON_FORM") return replaces;
+  }
+  return null;
+}
+
 /** The route's own cap (`Body.items.max(20)`), so the button stops where the API would. */
 export const MAX_OFFERS = 20;
 
@@ -113,7 +135,10 @@ export function toApi(row: OfferRow) {
 
 /** The first problem with the list, as a message key; null when it can be saved. */
 export function firstOfferProblem(rows: readonly OfferRow[]): string | null {
-  for (const r of rows) {
+  for (const [i, r] of rows.entries()) {
+    if (r.trigger === "ON_DECLINE" && declinedOfferIndex(rows, i) === null) {
+      return "builder.editor.offerDeclineNeedsOffer";
+    }
     if (!r.targetTitle.trim()) return "builder.editor.offerTitleRequired";
     if (!isMoney(r.price)) return "builder.editor.offerPriceInvalid";
     if (r.compareAtPrice.trim() && !isMoney(r.compareAtPrice)) {

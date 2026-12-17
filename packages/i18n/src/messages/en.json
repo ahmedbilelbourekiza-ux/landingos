@@ -623,6 +623,8 @@
       "offerTrigger": "When it shows",
       "offerTriggerON_FORM": "On the order form",
       "offerTriggerON_DECLINE": "If the customer declines the previous offer",
+      "offerDeclineReplaces": "Shown in place of offer #{n} when the customer taps “No thanks”.",
+      "offerDeclineNeedsOffer": "An offer shown “if the customer declines the previous offer” needs an offer on the order form above it.",
       "offerProduct": "Product offered",
       "offerProductPick": "Choose one of your pages…",
       "offerProductNone": "Not linked to a page",

@@ -1,7 +1,7 @@
 import { Prisma } from "@landingos/db";
 // The one rule for which offers can be bought — shared with the storefront,
 // so the page never shows an offer this file would then drop.
-import { isOfferableAtCheckout } from "./offer-quote.ts";
+import { acceptedOffers } from "./offer-quote.ts";
 
 /* =============================================================================
  * OFF.1 — pricing the offers a customer accepted.
@@ -102,9 +102,14 @@ const lineDeliveryFee = (line: { deliveryFee?: string | null }): Prisma.Decimal 
  * customer gets the product they came for at the price the server computed,
  * and the stale extra simply does not appear.
  *
- * ONLY `ON_FORM` OFFERS CAN BE ACCEPTED HERE. `AFTER_ORDER` is the
- * post-purchase step (OFF.2, not built), and honouring it at checkout would
- * let a crafted body buy something the page never offered.
+ * ONLY WHAT THE FORM CAN SHOW CAN BE ACCEPTED HERE: an active ON_FORM offer,
+ * or an active ON_DECLINE offer in a chain the form shows, and at most one per
+ * chain (`acceptedOffers`, which the browser's quote applies too). A downsell
+ * replaces the offer it follows; it is never bought beside it. `AFTER_ORDER`
+ * is the post-purchase step (OFF.2, not built), and honouring it at checkout
+ * would let a crafted body buy something the page never offered.
+ *
+ * `offers` MUST be in display order: the chains are read from it.
  */
 export function priceAcceptedOffers(
   offers: readonly OfferForPricing[],
@@ -113,14 +118,11 @@ export function priceAcceptedOffers(
    *  fee of its own charges for its parcel. Zero when omitted. */
   mainShipping: Prisma.Decimal = new Prisma.Decimal(0),
 ): PricedOffers {
-  const wanted = new Set(acceptedIds);
   const lines: OfferLine[] = [];
   let total = new Prisma.Decimal(0);
   let deliveryTotal = new Prisma.Decimal(0);
 
-  for (const offer of offers) {
-    if (!wanted.has(offer.id)) continue;
-    if (!isOfferableAtCheckout(offer)) continue;
+  for (const offer of acceptedOffers(offers, acceptedIds)) {
 
     const fee = ownParcelDeliveryFee(offer, mainShipping);
     lines.push({

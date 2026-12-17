@@ -623,6 +623,8 @@
       "offerTrigger": "Quand l'afficher",
       "offerTriggerON_FORM": "Sur le formulaire de commande",
       "offerTriggerON_DECLINE": "Si le client refuse l'offre précédente",
+      "offerDeclineReplaces": "Affichée à la place de l’offre n°{n} quand le client appuie sur « Non merci ».",
+      "offerDeclineNeedsOffer": "Une offre affichée « si le client refuse l’offre précédente » doit avoir une offre du formulaire au-dessus d’elle.",
       "offerProduct": "Produit proposé",
       "offerProductPick": "Choisissez une de vos pages…",
       "offerProductNone": "Non lié à une page",
