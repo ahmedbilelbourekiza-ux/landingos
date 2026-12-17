@@ -49,6 +49,7 @@ import { useBuilderApi } from "@/lib/builder/api-base";
 import {
   KINDS,
   TRIGGERS,
+  triggerChoiceShown,
   MAX_OFFERS,
   blankOffer,
   firstOfferProblem,
@@ -218,6 +219,8 @@ function OfferCard({
             ))}
           </select>
         </label>
+        {/* Hidden until the decline step exists — see `triggerChoiceShown`. */}
+        {triggerChoiceShown(row) && (
         <label className="flex flex-col gap-1 text-xs font-medium" htmlFor={id("trigger")}>
           {t("builder.editor.offerTrigger")}
           <select
@@ -233,6 +236,7 @@ function OfferCard({
             ))}
           </select>
         </label>
+        )}
       </div>
 
       <label className="flex flex-col gap-1 text-xs font-medium" htmlFor={id("title")}>

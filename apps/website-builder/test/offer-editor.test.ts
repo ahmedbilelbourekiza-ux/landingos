@@ -8,6 +8,7 @@ import {
   isMoney,
   normaliseMoney,
   toApi,
+  triggerChoiceShown,
   type OfferRow,
 } from '../src/lib/landing/offer-editor.ts';
 
@@ -81,6 +82,15 @@ describe('OFF.1 editor — the delivery choice maps onto the fee column', () => 
       price: '1200', compareAtPrice: '1500', fulfilment: 'OWN_ORDER',
       ownParcelDeliveryFee: '300', isActive: false,
     });
+  });
+
+  test('the "after a declined offer" choice is hidden until the decline step exists', () => {
+    // A new offer is shown on the order form and offers no other choice.
+    assert.equal(blankOffer().trigger, 'ON_FORM');
+    assert.equal(triggerChoiceShown(blankOffer()), false);
+    // An offer that already carries ON_DECLINE keeps the field, so it can be
+    // switched back rather than stay invisible on the storefront.
+    assert.equal(triggerChoiceShown({ trigger: 'ON_DECLINE' }), true);
   });
 
   test('an unknown kind, trigger or fulfilment from the API falls back to the safe default', () => {

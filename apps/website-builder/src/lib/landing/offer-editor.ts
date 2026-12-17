@@ -15,6 +15,20 @@ export type FeeMode = "MAIN" | "FIXED";
 
 export const KINDS: readonly Kind[] = ["UPSELL", "BUNDLE", "DOWNSELL"];
 export const TRIGGERS: readonly Trigger[] = ["ON_FORM", "ON_DECLINE"];
+
+/**
+ * Whether the editor shows the "when to offer it" choice for this offer.
+ *
+ * "After a declined offer" (ON_DECLINE) needs a decline step the order form
+ * does not have yet: the checkout never prices such an offer and the
+ * storefront never shows it, so letting a merchant pick it would make the
+ * offer silently vanish. Until that step exists every offer is ON_FORM and
+ * the choice is hidden. It stays visible only on an offer that ALREADY carries
+ * ON_DECLINE, so that offer can be switched back rather than stay invisible.
+ */
+export function triggerChoiceShown(row: { trigger: Trigger }): boolean {
+  return row.trigger !== "ON_FORM";
+}
 /** The route's own cap (`Body.items.max(20)`), so the button stops where the API would. */
 export const MAX_OFFERS = 20;
 
