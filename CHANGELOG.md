@@ -1179,6 +1179,18 @@ lists.
 > "after a declined offer" (`ON_DECLINE`) — the checkout has never priced them
 > and the form has no decline step yet; the editor still lets a merchant pick
 > that option.
+>
+> **✔ 17 Dec 2026 — SHIPPED.** The "after a declined offer" choice is hidden
+> in the editor until the decline step exists (an offer already carrying it
+> keeps the field, so it can be switched back). Merged with the free-shipping
+> fix (`07f5610`: with free shipping on, wilayas priced under the page's own
+> delivery prices keep their price — "free, except these wilayas"; only the
+> company's inherited rates go free). Combined branch, production build:
+> 17 suites **638/638**, none skipped; tsc 276. Prod migration
+> `off1_landing_offers` applied on Supabase before the push: 3 enums,
+> `SalesOrder.offerLines` (38 orders → `[]`), `LandingOffer` with ENABLE+FORCE
+> RLS and `tenant_isolation` (policies 58 → 59), grant to `landingos_app`;
+> anon cannot read it; security advisors empty.
 
 The record below describes what was built and is kept for whoever resumes it.
 
