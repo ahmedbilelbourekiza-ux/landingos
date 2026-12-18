@@ -45,9 +45,20 @@ DECIMAL(65,30);` Applied to DEV with `prisma db execute` (owner login); the
 post-apply `migrate diff` against dev is empty. Prod: applied before the push. Legacy
 client schema (`apps/website-builder/prisma`) updated and regenerated.
 
-**After deploy (data, not code):** on `mieldoronge`, set Was price = 10,350
-on «باقة 3 كيلو +هدايا». Leave 2 kg empty — it saves nothing per kg (gifts
-only, already in its name), and an empty box shows no saving.
+**Deploy record (18 Dec, product owner's go-ahead, on condition that the live
+campaign ORANGE_TEST1 → `/mieldoronge` is not affected):** prod column first
+(14:39 UTC, page still 200 on the old code), push `812322d`, Render live
+14:43:47 UTC (build 2.5 min, health-checked switch). Checked without a test
+order and without running page JavaScript (no pixel event): page 200, the
+three bundles and the order form render, the Meta integration and `/events`
+relay unchanged, the orders route answers an empty body with its normal 422;
+no app errors or 5xx in the Render logs. Then Was price = 10,350 on «باقة 3
+كيلو +هدايا» by a single-row UPDATE (guarded on id, price 8,900, null), NOT
+an editor save: the variants PUT deletes and recreates every row, so a
+visitor with the page already open would submit ids that no longer exist and
+be charged the product price (8,900) for any bundle. Live page now: chip
+`DA 10,350.00` struck + `−DA 1,450.00`, headline `−14%`. 2 kg left empty — it
+saves nothing per kg (gifts only, already in its name).
 
 **Tests.** `variant-price` +7 (pure rule, 16/16); `builder-sections` +3
 (round-trip with `""` → null, dropped without an own price, negative refused);
