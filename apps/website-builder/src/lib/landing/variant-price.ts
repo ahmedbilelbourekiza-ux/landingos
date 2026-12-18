@@ -65,3 +65,47 @@ export function unitPriceNumber(
   const base = own ? Number(own.price) : productPrice;
   return chosenInDisplayOrder.reduce((sum, o) => sum + (o.extraPrice || 0), base);
 }
+
+/* =============================================================================
+ * VC.1 — the struck-through "was" price of an option with its own price.
+ *
+ * Presentational only (nothing is charged from it), so the rule is about what
+ * may be SHOWN: a saving appears only on an option that has its own price AND
+ * a compare-at price above it. Anything else shows no saving, which is the
+ * safe failure: a missing badge loses a sale, a wrong one is a false claim.
+ * ========================================================================== */
+
+/** What one unit of this option saves against its compare-at price; 0 = none. */
+export function optionSaving(option: {
+  price?: Money | null;
+  compareAtPrice?: Money | null;
+}): number {
+  if (!hasOwnPrice(option.price) || !hasOwnPrice(option.compareAtPrice)) return 0;
+  const saving = Number(option.compareAtPrice) - Number(option.price);
+  return Number.isFinite(saving) && saving > 0 ? saving : 0;
+}
+
+/**
+ * The headline's struck-through price for a selection.
+ *
+ * The chosen own-priced option's compare-at price when it shows a saving,
+ * plus the same add-ons the unit price carries (so the gap is exactly the
+ * option's saving); otherwise the page's own `oldPrice`, as before VC.1.
+ */
+export function wasPriceNumber(
+  pageOldPrice: number | null,
+  chosenInDisplayOrder: readonly {
+    price?: number | null;
+    compareAtPrice?: number | null;
+    extraPrice: number;
+  }[],
+): number | null {
+  const own = ownPriceOption(chosenInDisplayOrder);
+  if (own && optionSaving(own) > 0) {
+    return chosenInDisplayOrder.reduce(
+      (sum, o) => sum + (o.extraPrice || 0),
+      Number(own.compareAtPrice),
+    );
+  }
+  return pageOldPrice;
+}

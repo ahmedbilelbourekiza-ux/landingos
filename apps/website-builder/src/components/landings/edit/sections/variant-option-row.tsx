@@ -10,7 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { MONEY_PATTERN, readTypedMoney } from "@/lib/landing/money-field";
-import { currencySymbol } from "@/lib/landing/format";
+import { currencySymbol, formatPrice } from "@/lib/landing/format";
+import { optionSaving } from "@/lib/landing/variant-price";
 import type { VariantOption } from "@/lib/landing/mock-landings";
 
 /** VS.1 — this option's Manager stock, when the page has one option group. */
@@ -79,6 +80,18 @@ export function VariantOptionRow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [option.price]);
   const hasOwn = option.price !== null && option.price !== undefined;
+
+  /* VC.1 — the struck-through "was" price, as text for the keystroke reason
+   * above. Empty is null (no saving shown). Only offered beside an own price:
+   * it is a claim about that price, and the save drops it everywhere else. */
+  const [wasText, setWasText] = React.useState(() => ownText(option.compareAtPrice));
+  React.useEffect(() => {
+    if ((readTypedMoney(wasText) ?? null) !== (option.compareAtPrice ?? null)) {
+      setWasText(ownText(option.compareAtPrice));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [option.compareAtPrice]);
+  const saving = optionSaving(option);
 
   return (
     <div
@@ -199,6 +212,42 @@ export function VariantOptionRow({
       >
         <X className="size-4" />
       </Button>
+
+      {/* VC.1 — the was-price, on its own labelled line under an own price,
+          with the saving it produces said back in numbers so the merchant
+          sees exactly what the customer will. */}
+      {hasOwn && (
+        <div className="flex basis-full flex-wrap items-center gap-2 ps-9 text-xs" data-testid="variant-compare-line">
+          <label className="text-muted-foreground" htmlFor={`variant-was-${option.id}`}>
+            {t("builder.editor.optionCompareAtLabel")}
+          </label>
+          <Input
+            id={`variant-was-${option.id}`}
+            type="text"
+            inputMode="decimal"
+            dir="ltr"
+            pattern={MONEY_PATTERN}
+            value={wasText}
+            placeholder="—"
+            aria-label={t("builder.editor.optionCompareAtAria", { number: index + 1 })}
+            data-testid="variant-option-compare-at"
+            onPointerDown={(e) => e.stopPropagation()}
+            onChange={(e) => {
+              const raw = e.target.value;
+              const read = readTypedMoney(raw);
+              if (read === null) return;
+              setWasText(raw);
+              onChange(option.id, { compareAtPrice: read === undefined ? null : Math.max(0, read) });
+            }}
+            className="h-7 w-24 tabular-nums"
+          />
+          <span className="text-muted-foreground" data-testid="variant-compare-note">
+            {saving > 0
+              ? t("builder.editor.optionCompareAtSaving", { amount: formatPrice(saving, currency) })
+              : t("builder.editor.optionCompareAtHint")}
+          </span>
+        </div>
+      )}
 
       {/* VS.1 — the Manager's stock for this option, on its own labelled
           line: a merchant who wants stock finds a box that SAYS stock, instead

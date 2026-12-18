@@ -17,6 +17,13 @@ const Item = z.object({
     (v) => (v === "" || v === undefined ? null : v),
     z.coerce.number().min(0).nullable(),
   ),
+  /* VC.1 — the struck-through "was" price. Optional and empty-means-none on
+   * the same terms as `price`, so a client that predates it (or a blank box)
+   * sends nothing and stores null. */
+  compareAtPrice: z.preprocess(
+    (v) => (v === "" || v === undefined ? null : v),
+    z.coerce.number().min(0).nullable(),
+  ),
 });
 const Body = z.object({ items: z.array(Item).max(200) });
 
@@ -48,6 +55,9 @@ export const PUT = landingWriteRoute<Params>("website-builder:pages:write", asyn
     // An option that sets its own price carries no add-on: the price IS the
     // figure, and keeping both would count the same row twice.
     extraPrice: v.price !== null ? 0 : v.extraPrice,
+    // VC.1 — a was-price is a claim about an OWN price; without one there is
+    // nothing for it to be compared against, so it is not kept.
+    compareAtPrice: v.price !== null ? v.compareAtPrice : null,
     landingPageId: params.id,
     tenantId: session.auth!.tenantId,
     displayOrder: i,

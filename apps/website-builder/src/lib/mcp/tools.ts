@@ -389,7 +389,7 @@ const pageReport: McpTool<LandingosMcpCtx> = {
           ctaButtonText: true,
           brand: { select: { name: true } },
           category: { select: { name: true } },
-          variants: { select: { name: true, value: true, extraPrice: true, price: true }, orderBy: { displayOrder: "asc" } },
+          variants: { select: { name: true, value: true, extraPrice: true, price: true, compareAtPrice: true }, orderBy: { displayOrder: "asc" } },
           faqs: { select: { id: true, question: true }, orderBy: { displayOrder: "asc" } },
           _count: { select: { features: true, reviews: true, media: true } },
           updatedAt: true,

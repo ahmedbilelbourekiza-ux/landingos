@@ -189,7 +189,13 @@ export function groupVariants(
       group = { name: v.name, options: [] };
       groups.push(group);
     }
-    group.options.push({ id: v.id, value: v.value, extraPrice: v.extraPrice, price: v.price ?? null });
+    group.options.push({
+      id: v.id,
+      value: v.value,
+      extraPrice: v.extraPrice,
+      price: v.price ?? null,
+      compareAtPrice: v.compareAtPrice ?? null,
+    });
   }
   return groups;
 }

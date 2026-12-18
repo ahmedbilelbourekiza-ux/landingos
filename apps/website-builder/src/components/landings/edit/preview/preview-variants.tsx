@@ -2,7 +2,7 @@
 
 import { cn } from "@/lib/utils";
 import { formatPrice } from "@/lib/landing/format";
-import { hasOwnPrice } from "@/lib/landing/variant-price";
+import { hasOwnPrice, optionSaving } from "@/lib/landing/variant-price";
 import type { PreviewState } from "@/types/preview";
 import { useTranslations } from "next-intl";
 
@@ -38,6 +38,15 @@ export function PreviewVariants({ preview }: { preview: PreviewState }) {
                     {hasOwnPrice(opt.price)
                       ? formatPrice(Number(opt.price), pricing.currency)
                       : `+${formatPrice(opt.extraPrice, pricing.currency)}`}
+                  </span>
+                )}
+                {/* VC.1 — the same saving the storefront chip shows. */}
+                {optionSaving(opt) > 0 && (
+                  <span className="ml-0.5 whitespace-nowrap" dir="ltr">
+                    <s className={i === 0 ? "text-background/70" : ""}>
+                      {formatPrice(Number(opt.compareAtPrice), pricing.currency)}
+                    </s>{" "}
+                    −{formatPrice(optionSaving(opt), pricing.currency)}
                   </span>
                 )}
               </span>

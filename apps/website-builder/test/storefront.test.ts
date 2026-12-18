@@ -466,12 +466,15 @@ describe('checkout never trusts a price from the client', { skip }, () => {
           { key: 'XS', name: 'Size', value: 'XS', price: 1500, extraPrice: 0 },
           { key: 'Black', name: 'Colour', value: 'Black', price: null, extraPrice: 0 },
           { key: 'Gold', name: 'Colour', value: 'Gold', price: null, extraPrice: 200 },
+          // VC.1 — a bundle with a was-price, which must never be charged.
+          { key: 'B3', name: 'Size', value: '3 kg', price: 8900, extraPrice: 0, compareAtPrice: 10350 },
         ];
         for (const [i, r] of rows.entries()) {
           const v = await (db as any).landingVariant.create({
             data: {
               tenantId: tenantA, landingPageId: p.id, name: r.name, value: r.value,
               price: r.price, extraPrice: r.extraPrice, displayOrder: i,
+              compareAtPrice: (r as any).compareAtPrice ?? null,
             },
             select: { id: true },
           });
@@ -503,6 +506,13 @@ describe('checkout never trusts a price from the client', { skip }, () => {
       assert.equal(r.status, 201, JSON.stringify(r.body));
       assert.equal(r.body.data.total, '6101', '2800.5 × 2 + 500');
       assert.equal(String(((await stored(r.body.data.id)) as any).productPrice), '2800.5');
+    });
+
+    test('VC.1 — a was-price is display only: the own price is what is charged', async () => {
+      const r = await order([ids.B3, ids.Black], { compareAtPrice: 1 });
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      assert.equal(r.body.data.total, '18300', '8900 × 2 + 500, never the 10,350 was-price');
+      assert.equal(String(((await stored(r.body.data.id)) as any).productPrice), '8900');
     });
 
     test('an own price may be LOWER than the product price', async () => {

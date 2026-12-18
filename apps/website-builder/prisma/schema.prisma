@@ -168,6 +168,8 @@ model LandingVariant {
   extraPrice    Decimal     @default(0)
   // VP.1 — own unit price; null = the product price. See packages/db.
   price         Decimal?
+  // VC.1 — struck-through "was" price beside an own price. See packages/db.
+  compareAtPrice Decimal?
   displayOrder  Int         @default(0)
 
   landingPage   LandingPage @relation(fields: [landingPageId], references: [id], onDelete: Cascade)

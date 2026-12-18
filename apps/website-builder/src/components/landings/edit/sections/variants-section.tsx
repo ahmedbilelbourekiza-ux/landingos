@@ -83,6 +83,8 @@ export function VariantsSection({
           extraPrice: opt.extraPrice,
           // VP.1 — null is "the product price", sent as such.
           price: opt.price ?? null,
+          // VC.1 — kept only beside an own price (the route says the same).
+          compareAtPrice: opt.price != null ? opt.compareAtPrice ?? null : null,
         })),
       );
       const res = await fetch(api(`/landings/${landingId}/variants`), {

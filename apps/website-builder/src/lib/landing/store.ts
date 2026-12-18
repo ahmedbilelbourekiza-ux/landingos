@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import type { LandingPageData, VariantGroup } from "@/types/landing";
 import { groupVariants } from "./mock-data";
-import { unitPriceNumber } from "./variant-price";
+import { unitPriceNumber, wasPriceNumber } from "./variant-price";
 
 // Order state for a single landing page. Holds the user's variant selections
 // and quantity; unit price and subtotal are derived via selectors. Shipping
@@ -22,11 +22,10 @@ interface OrderState {
   setQuantity: (qty: number) => void;
 }
 
-function computeUnitPrice(
+function chosenOptions(
   groups: VariantGroup[],
   selected: Record<string, string>,
-  basePrice: number,
-): number {
+): VariantGroup["options"] {
   // Groups are in display order, so the selection is too — the order the
   // checkout resolves an own price in (VP.1).
   const chosen: VariantGroup["options"] = [];
@@ -35,7 +34,15 @@ function computeUnitPrice(
     const option = group.options.find((o) => o.value === value);
     if (option) chosen.push(option);
   }
-  return unitPriceNumber(basePrice, chosen);
+  return chosen;
+}
+
+function computeUnitPrice(
+  groups: VariantGroup[],
+  selected: Record<string, string>,
+  basePrice: number,
+): number {
+  return unitPriceNumber(basePrice, chosenOptions(groups, selected));
 }
 
 export function createLandingOrderStore(page: LandingPageData) {
@@ -76,6 +83,13 @@ export function useUnitPrice(store: LandingOrderStore): number {
   return store((s) =>
     computeUnitPrice(s.groups, s.selected, s.basePrice),
   );
+}
+
+/** VC.1 — the headline's struck-through price for the current selection: the
+ * chosen bundle's compare-at price when it shows a saving, else the page's own
+ * `oldPrice`. PriceBlock still hides it when it is not above the unit price. */
+export function useWasPrice(store: LandingOrderStore, pageOldPrice: number | null): number | null {
+  return store((s) => wasPriceNumber(pageOldPrice, chosenOptions(s.groups, s.selected)));
 }
 
 // Returns unit price + subtotal only. Shipping and total are NOT here —

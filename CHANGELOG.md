@@ -10,6 +10,60 @@ touched, any **migration**, and any **risk**.
 
 ---
 
+## VC.1 — a bundle shows what it saves, in numbers
+
+**Branch `feat/variant-compare-at`, deployed 18 Dec. One additive migration,
+applied to prod FIRST (Supabase migration `vc1_variant_compare_at`, 18 Dec) —
+every variant read selects all scalars, so the column had to exist before the
+code.**
+
+**Why.** The orange-honey page (`mieldoronge`) sells its bundles as variant
+options with their own price — 3 kg + gifts 8,900, 2 kg + gifts 6,900, 1 kg
+3,450 — and showed only those prices, so the 3 kg bundle's saving (1,450 DA
+against three 1 kg) was left for the customer to work out.
+
+**What.**
+- `LandingVariant.compareAtPrice` (nullable Decimal): a struck-through "was"
+  price, presentational only like `LandingOffer.compareAtPrice` — nothing is
+  charged from it. Kept only on a row with an own `price` (the variants PUT
+  nulls it elsewhere); empty means none, never 0.
+- Rule in `variant-price.ts`: `optionSaving` (compare-at − own price, shown
+  only when positive) and `wasPriceNumber` (the headline's was-price: the
+  chosen bundle's compare-at + the same add-ons, else the page's `oldPrice`).
+- Storefront chip: the was-price struck through and the amount saved in the
+  accent badge the headline's "−14%" uses (`DA 10,350.00` + `−DA 1,450.00`).
+  No words: the storefront has no string catalogue. The headline price block
+  now takes the selected bundle's was-price, so choosing 3 kg shows
+  `DA 8,900.00 / DA 10,350.00 / −14%`; 2 kg and 1 kg show none.
+- Editor: a "Was price" box on its own line under any option with an own
+  price, saying back the saving ("Customers see a saving of DA 1,450.00");
+  AR/FR/EN strings. Preview chips, duplicate, version snapshots (generic) and
+  the MCP page report carry the field.
+
+**Migration:** `ALTER TABLE "LandingVariant" ADD COLUMN "compareAtPrice"
+DECIMAL(65,30);` Applied to DEV with `prisma db execute` (owner login); the
+post-apply `migrate diff` against dev is empty. Prod: applied before the push. Legacy
+client schema (`apps/website-builder/prisma`) updated and regenerated.
+
+**After deploy (data, not code):** on `mieldoronge`, set Was price = 10,350
+on «باقة 3 كيلو +هدايا». Leave 2 kg empty — it saves nothing per kg (gifts
+only, already in its name), and an empty box shows no saving.
+
+**Tests.** `variant-price` +7 (pure rule, 16/16); `builder-sections` +3
+(round-trip with `""` → null, dropped without an own price, negative refused);
+`storefront` +1 (a bundle with a was-price is charged its own price:
+8,900 × 2 + 500 = 18,300). The three files: 221/222 on a local build; the one
+failure (`a legal transition records history`) passes 4/4 rerun alone — a
+timing flake, untouched code. tsc at the 276 baseline, none in changed files.
+
+**Live check (local build, dev DB, 375px):** a throwaway demo page with the
+three bundles — 3 kg selected: headline 8,900 / 10,350 struck / −14%, chip
+saving line under its price; 2 kg selected: headline 6,900, no was-price;
+no console errors. Page deleted afterwards. The editor's new box was not
+clicked through in a browser (console sign-in not exercised).
+
+---
+
 ## OPS.1 — server errors reach the operator, not only the log
 
 **Branch `ops/error-alerts`, NOT DEPLOYED. Zero migrations. One OPTIONAL env var.**

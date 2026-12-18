@@ -202,6 +202,13 @@ model LandingVariant {
   // which option sets the base is never ambiguous; `extraPrice` on the other
   // axes still adds on top. See `lib/landing/variant-price.ts`.
   price        Decimal?
+  // VC.1 — the struck-through "was" price beside an own price, so a bundle
+  // can show what it saves ("3 kg: 10,350 → 8,900"). Presentational only,
+  // like `LandingOffer.compareAtPrice`: nothing is charged from it. Kept only
+  // on a row with an own `price` (the PUT nulls it elsewhere) and shown only
+  // when it is ABOVE that price, so it can never advertise a saving that the
+  // checkout does not give.
+  compareAtPrice Decimal?
   displayOrder Int     @default(0)
 
   landingPage LandingPage @relation(fields: [landingPageId], references: [id], onDelete: Cascade)

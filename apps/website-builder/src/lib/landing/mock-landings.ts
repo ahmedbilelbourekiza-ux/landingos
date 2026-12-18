@@ -26,6 +26,8 @@ export interface VariantOption {
   extraPrice: number;
   /** VP.1 — own unit price; null means the product price. */
   price?: number | null;
+  /** VC.1 — struck-through "was" price; only kept beside an own price. */
+  compareAtPrice?: number | null;
 }
 
 export interface VariantGroup {

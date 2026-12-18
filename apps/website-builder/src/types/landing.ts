@@ -29,6 +29,8 @@ export interface LandingVariantData {
   extraPrice: number;
   /** VP.1 — own unit price; null/absent means the product price. */
   price?: number | null;
+  /** VC.1 — struck-through "was" price beside an own price; display only. */
+  compareAtPrice?: number | null;
   displayOrder: number;
 }
 
@@ -161,5 +163,6 @@ export interface VariantGroup {
     value: string;
     extraPrice: number;
     price?: number | null;
+    compareAtPrice?: number | null;
   }[];
 }

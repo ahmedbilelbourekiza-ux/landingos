@@ -6,7 +6,7 @@ import { VariantSelectors } from "./variant-selectors";
 import { OrderSummary } from "./order-summary";
 import { PurchaseForm } from "./purchase-form";
 import type { LandingPageData } from "@/types/landing";
-import { useUnitPrice, type LandingOrderStore } from "@/lib/landing/store";
+import { useUnitPrice, useWasPrice, type LandingOrderStore } from "@/lib/landing/store";
 
 export function ProductInfo({
   page,
@@ -21,6 +21,9 @@ export function ProductInfo({
      client alike, so first paint and hydration agree. The was-price and its
      badge hide themselves when the selection is at or above it. */
   const unitPrice = useUnitPrice(store);
+  // VC.1 — a bundle with a compare-at price brings its own was-price and
+  // percentage badge to the headline; any other selection keeps the page's.
+  const wasPrice = useWasPrice(store, page.oldPrice);
   return (
     // The entrance is a CSS animation, not framer: a framer initial state
     // server-renders as opacity 0 and holds the column invisible until the
@@ -39,7 +42,7 @@ export function ProductInfo({
       </div>
 
       <div className="py-1">
-        <PriceBlock price={unitPrice} oldPrice={page.oldPrice} currency={page.currency} />
+        <PriceBlock price={unitPrice} oldPrice={wasPrice} currency={page.currency} />
       </div>
 
       {/* LB.12 — the merchant's own benefits when any exist, the standard COD

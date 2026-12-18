@@ -9,7 +9,7 @@ import type { LandingOrderStore } from "@/lib/landing/store";
 // VAR.2 — availability is per COMBINATION, and the rule lives in one shared
 // module so the storefront, the checkout and the matrix cannot disagree.
 import { isCombinationAvailable, type OptionAxis } from "@/lib/erp/variant-axes";
-import { hasOwnPrice } from "@/lib/landing/variant-price";
+import { hasOwnPrice, optionSaving } from "@/lib/landing/variant-price";
 
 // One segmented control per variant group. Each option is a button; the
 // selected option gets a solid fill. Extra-price adjustments shown inline.
@@ -53,6 +53,8 @@ export function VariantSelectors({
               const available = isCombinationAvailable(
                 axes, selected, stockByVariant, group.name, option.value,
               );
+              // VC.1 — what this bundle saves per unit; 0 shows nothing.
+              const saving = optionSaving(option);
               return (
                 <button
                   key={option.id}
@@ -78,7 +80,9 @@ export function VariantSelectors({
                   }}
                   style={isSelected ? { backgroundColor: "var(--theme-primary)", color: "var(--theme-primary-foreground)", borderColor: "var(--theme-primary)" } : undefined}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                    // Wraps so a bundle's saving line drops under its name on
+                    // a phone instead of pushing the chip off the screen.
+                    "inline-flex flex-wrap items-center gap-x-1.5 gap-y-1 rounded-lg border px-3.5 py-2 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
                     isSelected
                       ? ""
                       : "border-border bg-background hover:border-foreground/40 hover:bg-accent/50",
@@ -110,6 +114,36 @@ export function VariantSelectors({
                       {hasOwnPrice(option.price)
                         ? formatPrice(Number(option.price), currency)
                         : `+${formatPrice(option.extraPrice, currency)}`}
+                    </span>
+                  )}
+                  {saving > 0 && (
+                    /* VC.1 — the saving IN NUMBERS: the was-price struck
+                       through, then the amount saved, in the same accent badge
+                       the headline's "−14%" uses. No words, on purpose: the
+                       storefront has no string catalogue (see above), and a
+                       minus beside a struck price reads the same in every
+                       language. `dir="ltr"` because a price reads left to
+                       right in Arabic too. */
+                    <span className="flex items-center gap-1.5 text-xs tabular-nums" dir="ltr" data-testid="variant-saving">
+                      <s
+                        style={{
+                          color: isSelected
+                            ? "var(--theme-primary-foreground-muted)"
+                            : "var(--theme-text-muted)",
+                        }}
+                      >
+                        {formatPrice(Number(option.compareAtPrice), currency)}
+                      </s>
+                      <span
+                        className="px-1.5 py-0.5 font-bold"
+                        style={{
+                          backgroundColor: "var(--theme-accent)",
+                          color: "var(--theme-accent-foreground)",
+                          borderRadius: "var(--theme-badge-radius)",
+                        }}
+                      >
+                        −{formatPrice(saving, currency)}
+                      </span>
                     </span>
                   )}
                 </button>

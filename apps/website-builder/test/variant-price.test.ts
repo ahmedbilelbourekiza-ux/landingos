@@ -6,6 +6,8 @@ import {
   ownPriceOption,
   axesWithOwnPrice,
   unitPriceNumber,
+  optionSaving,
+  wasPriceNumber,
 } from '../src/lib/landing/variant-price.ts';
 
 /* =============================================================================
@@ -77,5 +79,52 @@ describe('VP.1 — own prices live on one axis only', () => {
       ]),
       ['size', 'colour'],
     );
+  });
+});
+
+/* =============================================================================
+ * VC.1 — the saving a bundle shows. The case that asked for it: orange honey,
+ * 1 kg = 3,450 · 2 kg = 6,900 (no per-kg saving, gifts only) · 3 kg = 8,900
+ * against three 1 kg = 10,350.
+ * ========================================================================== */
+
+const bundle = (price: number | null, compareAtPrice: number | null, extraPrice = 0) =>
+  ({ name: 'Bundle', price, compareAtPrice, extraPrice });
+
+describe('VC.1 — the saving an option shows', () => {
+  test('3 kg at 8,900 against 10,350 saves 1,450', () => {
+    assert.equal(optionSaving(bundle(8900, 10350)), 1450);
+  });
+
+  test('no compare-at price, or one equal to the price: no saving shown', () => {
+    assert.equal(optionSaving(bundle(6900, null)), 0);
+    assert.equal(optionSaving(bundle(6900, 6900)), 0);
+  });
+
+  test('a compare-at price BELOW the price never shows as a saving', () => {
+    assert.equal(optionSaving(bundle(8900, 8000)), 0);
+  });
+
+  test('a compare-at price on an option WITHOUT its own price shows nothing', () => {
+    assert.equal(optionSaving(bundle(null, 10350)), 0);
+  });
+});
+
+describe('VC.1 — the headline was-price', () => {
+  test('the chosen bundle\'s compare-at price replaces the page old price', () => {
+    assert.equal(wasPriceNumber(null, [bundle(8900, 10350)]), 10350);
+    assert.equal(wasPriceNumber(12000, [bundle(8900, 10350)]), 10350);
+  });
+
+  test('an add-on on another axis is added to both, so the gap stays the saving', () => {
+    const chosen = [bundle(8900, 10350), { name: 'Box', price: null, compareAtPrice: null, extraPrice: 500 }];
+    assert.equal(wasPriceNumber(null, chosen), 10850);
+    assert.equal(wasPriceNumber(null, chosen)! - unitPriceNumber(2000, chosen), 1450);
+  });
+
+  test('a bundle with no saving falls back to the page old price, as before', () => {
+    assert.equal(wasPriceNumber(null, [bundle(6900, null)]), null);
+    assert.equal(wasPriceNumber(9000, [bundle(6900, 6900)]), 9000);
+    assert.equal(wasPriceNumber(9000, []), 9000);
   });
 });

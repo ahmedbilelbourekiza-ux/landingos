@@ -372,6 +372,46 @@ describe('landing editor sections', { skip }, () => {
     assert.equal(r.status, 422);
   });
 
+  /* VC.1 — the struck-through "was" price beside an own price. */
+  test('a was-price round-trips beside an own price; empty stays empty', async () => {
+    const r = await put(`/api/builder/landings/${pageId}/variants`, tokens.owner, {
+      items: [
+        { name: 'Bundle', value: '3 kg', price: 8900, compareAtPrice: '10350' },
+        { name: 'Bundle', value: '2 kg', price: 6900, compareAtPrice: '' },
+        { name: 'Bundle', value: '1 kg', price: 3450 },
+      ],
+    });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const rows = await withTenant(tenant, (tx) =>
+      (tx as any).landingVariant.findMany({
+        where: { landingPageId: pageId },
+        select: { value: true, price: true, compareAtPrice: true },
+      }),
+    );
+    const byValue = Object.fromEntries((rows as any[]).map((v: any) => [v.value, v]));
+    assert.equal(String(byValue['3 kg'].compareAtPrice), '10350');
+    assert.equal(byValue['2 kg'].compareAtPrice, null, 'an empty box is no was-price, never 0');
+    assert.equal(byValue['1 kg'].compareAtPrice, null, 'an absent one too (older clients)');
+  });
+
+  test('a was-price without an own price is not kept', async () => {
+    const r = await put(`/api/builder/landings/${pageId}/variants`, tokens.owner, {
+      items: [{ name: 'Size', value: 'M', price: null, compareAtPrice: 5000 }],
+    });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const row = await withTenant(tenant, (tx) =>
+      (tx as any).landingVariant.findFirst({ where: { landingPageId: pageId }, select: { compareAtPrice: true } }),
+    );
+    assert.equal((row as any).compareAtPrice, null, 'nothing to compare it against');
+  });
+
+  test('a negative was-price is refused', async () => {
+    const r = await put(`/api/builder/landings/${pageId}/variants`, tokens.owner, {
+      items: [{ name: 'Size', value: 'M', price: 2800, compareAtPrice: -1 }],
+    });
+    assert.equal(r.status, 422);
+  });
+
   test('a review rating outside 1..5 is refused', async () => {
     // Prisma has no portable CHECK constraint, so validation is the only guard.
     for (const rating of [0, 6, -1]) {
