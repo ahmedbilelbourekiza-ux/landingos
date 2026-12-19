@@ -69,6 +69,21 @@ Applied to DEV with `prisma db execute`; the `migrate diff` against dev after
 applying is empty. Prod: applied before the push (Supabase migration
 `capi3_draft_tracking_context`, 19 Dec, product owner's go-ahead).
 
+**Deploy record (19 Dec, product owner's go-ahead).**
+- Prod column first (22:10 UTC). The page was still 200 on the old code.
+- Pushed `14ea9ad`. Render's first build failed at `next/font/google` (the
+  Cairo font file could not be resolved). That file was not touched here and
+  the same commit built locally, so the build was retried unchanged and went
+  live at 22:17:21 UTC.
+- Checked with no test order and no page JavaScript run, so no pixel event
+  fired:
+  - `/mieldoronge` 200, with the bundles, the stepper and pixel
+    1113261321449322 in the markup;
+  - the orders route answers an empty body with its normal 422, and the
+    drafts route with 204;
+  - no app errors and no 5xx in the Render logs.
+- No real draft had been captured yet at the time of checking.
+
 **Risk.**
 - The capture route fails silently (204, no draft, no ERP lead) if the column
   is missing, hence migration first.
