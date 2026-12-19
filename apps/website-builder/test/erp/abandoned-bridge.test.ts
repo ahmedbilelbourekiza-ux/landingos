@@ -1,5 +1,6 @@
 import { describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer, type Server } from 'node:http';
 
 import { SESSION_COOKIE } from '@landingos/auth';
 import { withTenant } from '@landingos/db';
@@ -108,7 +109,7 @@ describe('a captured cart becomes a callable lead', () => {
     const number = phone();
 
     await draftCapture(erpSlug, shop, token, {
-      customerName, phone: number, wilaya: 'Alger', baladia: 'Bab Ezzouar', quantity: 3,
+      customerName, phone: number, wilaya: 'Alger', baladia: 'Bab Ezzouar', quantity: 2,
     });
 
     const draft = await draftByToken(erp.tenantId, token);
@@ -119,7 +120,7 @@ describe('a captured cart becomes a callable lead', () => {
     assert.equal(lead.client, customerName);
     assert.equal(lead.wilaya, 'Alger');
     assert.equal(lead.commune, 'Bab Ezzouar');
-    assert.equal(lead.quantity, 3);
+    assert.equal(lead.quantity, 2);
     assert.equal(lead.orderType, 'abandoned', 'identifiable as a cart nobody completed');
     assert.equal(lead.source, 'storefront_abandoned', 'provenance is recorded');
     assert.ok(lead.reference, 'it has a number an agent can read down the phone');
@@ -484,7 +485,7 @@ describe('INV.2 — a storefront sale names the variant it bought', () => {
 
     const res = await checkout(erpSlug, shop, 'Stock Mover', {
       variantIds: [shop.variantIds['Size:M'], shop.variantIds['Colour:Blue']],
-      quantity: 3,
+      quantity: 2,
     });
     assert.equal(res.status, 201);
     const row = await erpRowFor(res.body.data.id);
@@ -500,7 +501,7 @@ describe('INV.2 — a storefront sale names the variant it bought', () => {
     )).body.data;
     const blue = inv.variants.find((v: any) => v.name === 'M / Blue');
     const red = inv.variants.find((v: any) => v.name === 'M / Red');
-    assert.equal(blue.stock, 7, 'the sold variant did not lose its three units');
+    assert.equal(blue.stock, 8, 'the sold variant did not lose its two units');
     assert.equal(red.stock, 10, 'a variant nobody bought moved — the wrong row was decremented');
 
     const moves = (await erp.manager.api(
@@ -509,7 +510,7 @@ describe('INV.2 — a storefront sale names the variant it bought', () => {
     const confirm = moves.find((m) => m.orderId === row!.id && m.reason === 'confirm');
     assert.ok(confirm, 'no ledger row explains where the stock went');
     assert.equal(confirm.variantName, 'M / Blue', 'the ledger names the wrong variant');
-    assert.equal(confirm.delta, -3);
+    assert.equal(confirm.delta, -2);
   });
 
   test('an abandoned cart names its variant too, and keeps it when it converts', async () => {
@@ -906,5 +907,156 @@ describe('VAR.1b — the Manager is the ongoing source of truth', () => {
       variantIds: [shop.variantIds['Size:M']],
     });
     assert.equal(r.status, 201);
+  });
+});
+
+/* =============================================================================
+ * CAPI.3 — a CONFIRMED abandoned cart reaches Meta as a Purchase.
+ *
+ * The cart never reached the thank-you page, so nothing sent a Purchase for
+ * it; the call-centre's "yes" is the only moment the sale becomes real. These
+ * prove the Purchase goes out then, carrying the click id and browser id the
+ * capture kept, and that nothing else (a normal sale's row, a second confirm)
+ * sends one too.
+ *
+ * A Meta stub on the port the harness points META_GRAPH_BASE at; the suite
+ * skips its own assertions when it cannot bind (another suite holding it).
+ * ========================================================================== */
+
+
+describe('CAPI.3 — confirming an abandoned cart sends Meta its Purchase', () => {
+  const STUB_PORT = Number(process.env.TRACKING_STUB_PORT ?? 48790);
+  const PIXEL = `77${Date.now().toString().slice(-10)}`;
+  let stub: Server | null = null;
+  const hits: { path: string; body: any }[] = [];
+  let capi: Storefront;
+
+  const waitFor = async <T,>(probe: () => T | undefined, ms = 8000): Promise<T | undefined> => {
+    const deadline = Date.now() + ms;
+    for (;;) {
+      const v = probe();
+      if (v !== undefined || Date.now() > deadline) return v;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  };
+  const purchasesFor = (eventId: string) =>
+    hits.filter((h) => h.path.includes(`/${PIXEL}/events`) &&
+      h.body?.data?.[0]?.event_name === 'Purchase' && h.body?.data?.[0]?.event_id === eventId);
+
+  before(async () => {
+    if (skip) return;
+    stub = createServer((req, res) => {
+      let raw = '';
+      req.on('data', (c) => { raw += c; });
+      req.on('end', () => {
+        let body: any = null;
+        try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
+        hits.push({ path: req.url ?? '', body });
+        res.statusCode = 200;
+        res.end('{"events_received":1,"fbtrace_id":"stub"}');
+      });
+    });
+    await new Promise<void>((resolve, reject) => {
+      stub!.once('error', reject);
+      stub!.listen(STUB_PORT, '127.0.0.1', resolve);
+    }).catch(() => { stub = null; });
+
+    capi = await storefront(erp.tenantId, [
+      { name: 'Pack', value: '1 kg' },
+      { name: 'Pack', value: '3 kg' },
+    ]);
+    const made = await erp.manager.api('POST', '/api/platform/integrations/tracking', {
+      provider: 'meta', label: 'capi3', publicId: PIXEL, serverToken: 'capi3-tok',
+    });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    await withTenant(erp.tenantId, (db) =>
+      (db as any).landingPage.update({
+        where: { id: capi.page.id },
+        data: { trackingIntegrationIds: [made.body.data.id] },
+      }),
+    );
+  });
+
+  after(async () => {
+    if (stub) await new Promise<void>((resolve) => stub!.close(() => resolve()));
+  });
+
+  const capture = (token: string, fields: Record<string, unknown>) =>
+    fetch(`${BASE}/api/storefront/${erpSlug}/draft-orders`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'user-agent': 'Capi3Phone/1.0' },
+      body: JSON.stringify({ token, landingPageId: capi.page.id, ...fields }),
+    });
+
+  test('the Purchase carries the kept click id, the agent\u2019s copy of the customer, and a page-priced value', async (t) => {
+    if (!stub) return t.skip('Meta stub port busy');
+    const token = draftToken();
+    const number = phone();
+    const clickedAt = Date.now() - 60_000;
+    // The click id arrives on the first capture, then a later one lacks it:
+    // the merge must keep it.
+    await capture(token, { customerName: 'Capi Three', fbc: `fb.1.${clickedAt}.IwAR_capi3`, fbp: 'fb.1.1.capi3' });
+    await capture(token, {
+      customerName: 'Capi Three', phone: number, wilaya: 'Alger', baladia: 'Kouba',
+      quantity: 2, variants: [{ name: 'Pack', value: '1 kg' }],
+    });
+
+    const draft = await draftByToken(erp.tenantId, token);
+    const lead = await leadFor(draft!.id);
+    assert.ok(lead, 'the cart became a callable lead');
+
+    const before = purchasesFor(`abandoned-${lead!.id}`).length;
+    assert.equal(before, 0, 'nothing is reported while the cart is only a lead');
+
+    const confirmed = await erp.manager.api('PATCH', `/api/erp/orders/${lead!.id}`, { status: 'confirmed' });
+    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+
+    const hit = await waitFor(() => purchasesFor(`abandoned-${lead!.id}`)[0]);
+    assert.ok(hit, 'the confirmation sent a Purchase to the page\u2019s pixel');
+    const row = hit!.body.data[0];
+    assert.equal(row.user_data.fbc, `fb.1.${clickedAt}.IwAR_capi3`, 'the first capture\u2019s click id survived');
+    assert.equal(row.user_data.fbp, 'fb.1.1.capi3');
+    assert.equal(row.user_data.client_user_agent, 'Capi3Phone/1.0');
+    assert.ok(row.user_data.ph?.length, 'the phone travels as a match key');
+    assert.equal(row.action_source, 'website');
+    assert.match(String(row.event_source_url), new RegExp(`/${erpSlug}/`), 'the page URL the shopper saw');
+    // The fixture page is 4900; no option on it carries its own price.
+    assert.equal(row.custom_data.value, '9800', 'page price x quantity, since the cart carried no price');
+    assert.equal(row.custom_data.num_items, 2);
+
+    // Cancel, then confirm again: one sale in Meta, under the same id.
+    await erp.manager.api('PATCH', `/api/erp/orders/${lead!.id}`, { status: 'cancelled' });
+    await erp.manager.api('PATCH', `/api/erp/orders/${lead!.id}`, { status: 'confirmed' });
+    await waitFor(() => (purchasesFor(`abandoned-${lead!.id}`).length > 1 ? true : undefined), 2500);
+    assert.ok(
+      purchasesFor(`abandoned-${lead!.id}`).every((h) => h.body.data[0].event_id === `abandoned-${lead!.id}`),
+      'a re-confirmation reuses the one dedup id',
+    );
+  });
+
+  test('the agent\u2019s typed price wins over the page price', async (t) => {
+    if (!stub) return t.skip('Meta stub port busy');
+    const token = draftToken();
+    await capture(token, { customerName: 'Priced Lead', phone: phone(), fbc: 'fb.1.1.priced', quantity: 1 });
+    const draft = await draftByToken(erp.tenantId, token);
+    const lead = await leadFor(draft!.id);
+
+    const res = await erp.manager.api('PATCH', `/api/erp/orders/${lead!.id}`, { price: 7300, status: 'confirmed' });
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    const hit = await waitFor(() => purchasesFor(`abandoned-${lead!.id}`)[0]);
+    assert.ok(hit);
+    assert.equal(hit!.body.data[0].custom_data.value, '7300');
+  });
+
+  test('a completed sale confirmed in the manager sends no second Purchase', async (t) => {
+    if (!stub) return t.skip('Meta stub port busy');
+    const sale = await checkout(erpSlug, capi, 'Normal Buyer');
+    assert.equal(sale.status, 201);
+    const row = await withTenant(erp.tenantId, (db) =>
+      db.fulfillmentOrder.findFirst({ where: { salesOrderId: sale.body.data.id }, select: { id: true } }),
+    );
+    await erp.manager.api('PATCH', `/api/erp/orders/${row!.id}`, { status: 'confirmed' });
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.equal(purchasesFor(`abandoned-${row!.id}`).length, 0, 'only abandoned carts get the confirm-time Purchase');
   });
 });

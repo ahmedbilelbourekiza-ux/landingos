@@ -5,6 +5,7 @@ import { useShallow } from "zustand/react/shallow";
 import type { LandingPageData, VariantGroup } from "@/types/landing";
 import { groupVariants } from "./mock-data";
 import { unitPriceNumber, wasPriceNumber } from "./variant-price";
+import { MAX_ORDER_QUANTITY } from "@/lib/storefront/contract";
 
 // Order state for a single landing page. Holds the user's variant selections
 // and quantity; unit price and subtotal are derived via selectors. Shipping
@@ -66,7 +67,8 @@ export function createLandingOrderStore(page: LandingPageData) {
     stockByVariant,
     select: (name, value) =>
       set((state) => ({ selected: { ...state.selected, [name]: value } })),
-    setQuantity: (qty) => set({ quantity: Math.max(1, Math.min(99, qty)) }),
+    // QTY.1 — the checkout refuses more than this; see contract.ts.
+    setQuantity: (qty) => set({ quantity: Math.max(1, Math.min(MAX_ORDER_QUANTITY, qty)) }),
   }));
 }
 

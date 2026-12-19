@@ -8,6 +8,7 @@ import { DraftBody } from "@/lib/storefront/contract";
 import { triggerDraftOrderWebhook } from "@/lib/webhooks/tenant-triggers";
 import { dispatchTrackingEvent } from "@/lib/tracking/dispatch";
 import { hasErp } from "@/lib/erp/from-sale";
+import { mergeDraftTracking, hasTrackingUrl } from "@/lib/tracking/draft-tracking";
 import {
   fulfilmentFromDraft,
   topUpFulfilmentFromDraft,
@@ -56,8 +57,9 @@ export async function POST(
   if (!parsed.success) return new NextResponse(null, { status: 204 });
 
   // The attribution identifiers are destructured OUT of the stored fields:
-  // DraftOrder has no columns for them, and they matter only at the moment a
-  // Lead event fires below.
+  // they are not columns of their own. Meta's fbc/fbp are kept in
+  // `trackingContext` (CAPI.3) for a later confirmed-cart Purchase; the rest
+  // matter only at the moment a Lead event fires below.
   const { token, landingPageId, fbc, fbp, ttclid, ttp, gaClientId, ...fields } = parsed.data;
 
   try {
@@ -80,13 +82,30 @@ export async function POST(
       // brings the first phone number for this visitor.
       const previous = await (db as any).draftOrder.findUnique({
         where: { token },
-        select: { phone: true },
+        select: { phone: true, trackingContext: true },
+      });
+
+      // CAPI.3 — the browser identifiers, kept for the Purchase a CONFIRMED
+      // abandoned cart sends later (`lib/erp/abandoned-purchase.ts`). Merged,
+      // never blanked: a capture that happens to lack the click id must not
+      // erase the one an earlier capture carried.
+      // The page URL is resolved once per visitor, not per debounce, and a
+      // failure to resolve it costs the URL, never the capture.
+      const url = hasTrackingUrl(previous?.trackingContext)
+        ? null
+        : await storefrontPageUrl(tenant, page.slug as string).catch(() => null);
+      const trackingContext = mergeDraftTracking(previous?.trackingContext, {
+        fbc: fbc ?? null,
+        fbp: fbp ?? null,
+        ip: endUserIp(req),
+        userAgent: req.headers.get("user-agent"),
+        url,
       });
 
       const draft = await (db as any).draftOrder.upsert({
         where: { token },
-        update: fields,
-        create: { ...fields, token, landingPageId: page.id, tenantId: tenant.id },
+        update: { ...fields, trackingContext },
+        create: { ...fields, trackingContext, token, landingPageId: page.id, tenantId: tenant.id },
         // The merged row, not this request's `fields` — a capture may carry
         // fewer fields than the visitor has already given, and the ERP copy
         // must mirror what is KNOWN, not what this one POST happened to send.

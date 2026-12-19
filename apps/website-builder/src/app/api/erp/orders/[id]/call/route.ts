@@ -5,6 +5,7 @@ import { loadOwnedOrder } from "@/lib/erp/guard";
 import { addCall, updateOrder, CALL_RESULTS } from "@/lib/erp/orders";
 import { readSettings } from "@/lib/erp/settings";
 import { onOrderConfirmed, onOrderCancelled } from "@/lib/erp/confirm";
+import { abandonedPurchaseOnConfirm, sendAbandonedPurchase } from "@/lib/erp/abandoned-purchase";
 import { bookShipment } from "@/lib/erp/shipments";
 import { notifySuspiciousCall } from "@/lib/erp/notify";
 
@@ -64,6 +65,13 @@ export const POST = tenantRoute<Params>("erp:orders:write", async ({ db, req, se
     result === "confirmed"
       ? await onOrderConfirmed(db, tenantId, params.id, settings, session.user.id)
       : { bookShipment: false, followupUserId: null, stockLinesMoved: 0 };
+
+  // CAPI.3 — the same Purchase the PATCH door sends, on the first confirmation
+  // only: logging "confirmed" again on a confirmed order is not a new sale.
+  if (result === "confirmed" && order.status !== "confirmed") {
+    const purchase = await abandonedPurchaseOnConfirm(db, params.id);
+    if (purchase) afterCommit(async () => sendAbandonedPurchase(tenantId, purchase));
+  }
 
   // The other half of the same transition: cancelling gives the stock back, to
   // the same lots the reservation consumed.

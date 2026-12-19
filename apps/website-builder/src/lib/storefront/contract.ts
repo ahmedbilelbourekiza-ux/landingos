@@ -42,6 +42,26 @@ export const SourceEvidenceBody = z.object({
 
 export type SourceEvidenceInput = z.input<typeof SourceEvidenceBody>;
 
+/**
+ * QTY.1 — the most units one order may carry, on every store.
+ *
+ * The storefront stepper stops here and the checkout refuses more. An order
+ * for ten bundles (89,000 DA, 18 Dec) was a customer's slip, not a sale, and
+ * it reached Meta as a Purchase worth ten times a real one, which is the value
+ * the campaign then learns from. Captures and funnel events that still carry a
+ * larger number (a tab opened before this shipped) are CLAMPED rather than
+ * refused: a draft is a lead and must not be lost over its quantity.
+ */
+export const MAX_ORDER_QUANTITY = 2;
+
+/** Background captures: any count the old ceiling allowed, folded to the cap. */
+const cappedQuantity = z.coerce
+  .number()
+  .int()
+  .min(1)
+  .max(99)
+  .transform((q) => Math.min(q, MAX_ORDER_QUANTITY));
+
 /** POST /api/storefront/[tenant]/orders — the checkout body. */
 export const CheckoutBody = z.object({
   landingPageId: z.string().min(1),
@@ -51,7 +71,7 @@ export const CheckoutBody = z.object({
   baladiaName: z.string().trim().min(1).max(160),
   address: z.string().trim().max(500).optional().default(""),
   notes: z.string().trim().max(1000).optional().nullable(),
-  quantity: z.coerce.number().int().min(1).max(99),
+  quantity: z.coerce.number().int().min(1).max(MAX_ORDER_QUANTITY),
   shippingMethod: z.enum(["HOME", "DESK"]).default("HOME"),
   /** Chosen option ids. What they COST is looked up, never sent. */
   variantIds: z.array(z.string()).max(20).default([]),
@@ -125,7 +145,7 @@ export const DraftBody = z.object({
   phone: z.string().trim().max(40).optional().nullable(),
   wilaya: z.string().trim().max(120).optional().nullable(),
   baladia: z.string().trim().max(160).optional().nullable(),
-  quantity: z.coerce.number().int().min(1).max(99).optional(),
+  quantity: cappedQuantity.optional(),
   /** Selected options at capture time, name/value pairs like the order's. */
   variants: z
     .array(z.object({ name: z.string().trim().max(120), value: z.string().trim().max(160) }))
@@ -231,7 +251,7 @@ export const FunnelEventBody = z.object({
   /** Browser-minted, shared with fbq's eventID. */
   eventId: z.string().trim().regex(/^[A-Za-z0-9_.:-]{8,80}$/),
   landingPageId: z.string().min(1).max(60),
-  quantity: z.coerce.number().int().min(1).max(99).optional(),
+  quantity: cappedQuantity.optional(),
   fbc: z.string().trim().max(500).optional(),
   fbp: z.string().trim().max(500).optional(),
   ttclid: z.string().trim().max(500).optional(),

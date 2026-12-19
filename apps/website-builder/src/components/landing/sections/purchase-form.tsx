@@ -26,6 +26,7 @@ import type { ShippingMethod } from "@/types/landing";
 import { useStorefrontApi, useStorefrontHref } from "@/lib/storefront/api-base";
 import { readVisitorId, readVisitSource } from "@/components/landing/visit-beacon";
 import type { CheckoutBodyInput, CheckoutSuccess, WilayaItem } from "@/lib/storefront/contract";
+import { MAX_ORDER_QUANTITY } from "@/lib/storefront/contract";
 import { quoteOffers, visibleOfferSteps, type StorefrontOffer } from "@/lib/landing/offer-quote";
 import { OfferPicker, OfferSummaryRows } from "./offer-picker";
 
@@ -79,8 +80,10 @@ function QuantityStepper({
         <span className="w-12 text-center text-sm font-semibold tabular-nums" aria-live="polite" aria-label={`Quantity ${quantity}`}>
           {quantity}
         </span>
+        {/* QTY.1 — greyed out at the cap so the stepper does not look broken. */}
         <button type="button" aria-label="Increase quantity" onClick={() => setQuantity(quantity + 1)}
-          className="grid size-10 place-items-center rounded-r-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          disabled={quantity >= MAX_ORDER_QUANTITY}
+          className="grid size-10 place-items-center rounded-r-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40">
           <Plus className="size-4" />
         </button>
       </div>

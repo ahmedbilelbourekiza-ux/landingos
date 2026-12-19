@@ -425,12 +425,12 @@ describe('checkout never trusts a price from the client', { skip }, () => {
       phone: '0555000777',
       wilayaId,
       baladiaName: 'Somewhere',
-      quantity: 3,
+      quantity: 2,
       variantIds: [variantId],
       shippingMethod: 'HOME',
     });
     assert.equal(r.status, 201, JSON.stringify(r.body));
-    assert.equal(r.body.data.total, '6500.3', '(1999.9 + 0.2) × 3 + 500, exactly');
+    assert.equal(r.body.data.total, '4500.2', '(1999.9 + 0.2) × 2 + 500, exactly');
 
     const stored = await withTenant(tenantA, (db) =>
       (db as any).salesOrder.findFirst({
@@ -438,7 +438,7 @@ describe('checkout never trusts a price from the client', { skip }, () => {
         select: { totalPrice: true, productPrice: true },
       }),
     );
-    assert.equal(String(stored.totalPrice), '6500.3', 'the snapshot carries no dust');
+    assert.equal(String(stored.totalPrice), '4500.2', 'the snapshot carries no dust');
     assert.equal(String(stored.productPrice), '2000.1');
   });
 

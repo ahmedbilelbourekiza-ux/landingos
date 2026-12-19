@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import { asPlatform, withTenant, disconnect, deleteTenant } from '@landingos/db';
 import { createSession, destroySessionsForUser, SESSION_COOKIE, hashPassword } from '@landingos/auth';
 
-import { buildMetaPayload } from '../src/lib/tracking/providers/meta.ts';
+import { buildMetaPayload, describeMetaSend } from '../src/lib/tracking/providers/meta.ts';
 import { buildTiktokPayload, tiktokEventName } from '../src/lib/tracking/providers/tiktok.ts';
 import { buildGa4Payload, ga4EventName } from '../src/lib/tracking/providers/ga4.ts';
 import {
@@ -85,6 +85,39 @@ describe('meta payload builder (pure)', () => {
     assert.equal(payload.test_event_code, 'TEST123');
     assert.equal(data.custom_data.value, '5400');
     assert.deepEqual(data.custom_data.content_ids, ['page_1']);
+  });
+});
+
+describe('CAPI.2 — the Purchase log line (pure)', () => {
+  const at = Date.UTC(2026, 11, 18, 18, 40, 0);
+  const event: ServerTrackingEvent = {
+    ...EVENT,
+    context: { ...EVENT.context, fbc: `fb.1.${at}.IwAR_click` },
+  };
+
+  test('names which keys were sent, when the click id was written, and Meta\'s answer', () => {
+    const line = describeMetaSend('1234567890', buildMetaPayload(event, null), {
+      events_received: 1, fbtrace_id: 'AbC123', messages: [],
+    });
+    assert.match(line, /meta 1234567890 Purchase order_123 /);
+    assert.match(line, /fbc=y fbc_at=2026-12-18T18:40:00\.000Z /);
+    assert.match(line, /ph=y fn=y ln=y ct=n st=n fbp=y ip=y ua=y /);
+    assert.match(line, /value=5400 num_items=2 /);
+    assert.match(line, /-> events_received=1 fbtrace_id=AbC123$/);
+  });
+
+  test('never prints a match key\'s value', () => {
+    const line = describeMetaSend('1234567890', buildMetaPayload(event, null), { events_received: 1 });
+    for (const secret of ['IwAR_click', 'fb.1.1700.999', '41.100.1.2', 'UA/1.0', sha('karim'), '555']) {
+      assert.ok(!line.includes(secret), `the log line leaked ${secret}`);
+    }
+  });
+
+  test('a missing click id and a failed send both read plainly', () => {
+    const bare: ServerTrackingEvent = { ...EVENT, context: { ...EVENT.context, fbc: null } };
+    const line = describeMetaSend('1', buildMetaPayload(bare, 'T1'), null, new Error('Meta CAPI 400: bad token'));
+    assert.match(line, /fbc=n fbc_at=- /);
+    assert.match(line, / test=y -> failed: Meta CAPI 400: bad token$/);
   });
 });
 

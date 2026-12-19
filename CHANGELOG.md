@@ -10,6 +10,73 @@ touched, any **migration**, and any **risk**.
 
 ---
 
+## CAPI.3 + CAPI.2 + QTY.1 — confirmed abandoned carts reach Meta, every Purchase is logged, two units per order
+
+**Product owner's decision, 19 Dec, after the 18 Dec attribution check.** One
+additive migration (`DraftOrder.trackingContext`), which must reach prod BEFORE
+the code: the capture route writes the column on every draft.
+
+**Why.**
+- The store's one confirmed order on 18 Dec was an abandoned form (ORD-0071, ad
+  L1A) that the call-centre confirmed by phone. Nothing sent Meta a Purchase
+  for it, so Ads Manager showed that ad set with no sales.
+- Two ad orders were never attributed, and nothing on our side could say
+  whether their Purchase had carried a click id: the dispatcher logged
+  failures only.
+- One order asked for ten 3 kg bundles (89,000 DA), most likely a slip, and
+  reached Meta as a Purchase worth ten times a real one.
+
+**What.**
+- **CAPI.3.** The draft capture keeps `{ fbc, fbp, ip, userAgent, url }` in
+  `DraftOrder.trackingContext`. A later capture never blanks a stored value,
+  and the URL is resolved once per visitor.
+  - When a `storefront_abandoned` row is confirmed, a Purchase goes to the
+    page's pixels after the commit (`lib/erp/abandoned-purchase.ts`). This
+    covers all three ways into "confirmed": the status PATCH, the call log and
+    bulk status.
+  - Event id `abandoned-<fulfilment id>`, so cancelling and re-confirming is
+    still one sale in Meta.
+  - Value is the price the call-centre typed if there is one. Otherwise it is
+    the page's own price for the chosen option, times quantity, without
+    delivery.
+  - Customer match keys come from the call-centre's copy of the order.
+  - Skipped (no Purchase) when the row was promoted to a sale, the draft was
+    converted at checkout, the row is a collapsed repeat, or the draft predates
+    this column (Meta needs a user agent and URL for a website event).
+  - Normal checkouts are unchanged: they still send their Purchase at submit,
+    with the fake-order and repeat rules (FO.1, FO.2).
+- **CAPI.2 log.** Each Meta Purchase writes one line. It records:
+  - which match keys were present (never their values);
+  - when the `fbc` cookie was written;
+  - value and `num_items`;
+  - Meta's `events_received` and `fbtrace_id`, or the error.
+- **QTY.1.** `MAX_ORDER_QUANTITY = 2` on every store.
+  - The stepper stops at 2 and its plus button greys out.
+  - The checkout refuses 3 or more with its usual 422.
+  - Draft captures and funnel events from an old tab are clamped to 2, not
+    refused, so a lead is never lost over its quantity.
+
+**Files.** `lib/erp/abandoned-purchase.ts` (new), `lib/tracking/draft-tracking.ts`
+(new, pure), `lib/tracking/providers/meta.ts`, `lib/storefront/contract.ts`,
+`lib/landing/store.ts`, `components/landing/sections/purchase-form.tsx`, the
+draft-orders route, the three order routes (`[id]`, `[id]/call`, `bulk`), both
+Prisma schemas. Tests: `test/draft-tracking.test.ts` (new), CAPI.2 cases in
+`tracking.test.ts`, CAPI.3 end-to-end in `erp/abandoned-bridge.test.ts`.
+Quantity-3 fixtures moved to 2.
+
+**Migration:** `ALTER TABLE "DraftOrder" ADD COLUMN "trackingContext" JSONB;`
+Applied to DEV with `prisma db execute`; the `migrate diff` against dev after
+applying is empty. Prod: applied before the push (Supabase migration
+`capi3_draft_tracking_context`, 19 Dec, product owner's go-ahead).
+
+**Risk.**
+- The capture route fails silently (204, no draft, no ERP lead) if the column
+  is missing, hence migration first.
+- Raw IP and user agent are now stored with each draft, as they already travel
+  to Meta on the Lead.
+
+---
+
 ## VC.1 — a bundle shows what it saves, in numbers
 
 **Branch `feat/variant-compare-at`, deployed 18 Dec. One additive migration,

@@ -116,15 +116,76 @@ export async function postMetaEvents(
   }
 }
 
+/**
+ * CAPI.2 — the server log line for one Purchase: what it carried and what Meta
+ * answered.
+ *
+ * WHY. On 18 Dec two orders that came from ads were never attributed, and
+ * nothing on this side could say whether their Purchase had carried a click id:
+ * the dispatcher logged failures only, and a 200 from Meta was silence. This is
+ * the record that makes the next mismatch provable instead of guessed.
+ *
+ * WHAT, AND WHAT NOT. Which match keys were PRESENT, never their values (they
+ * are a customer's hashed phone and name, and a click id). The one exception is
+ * the time inside `fbc` (`fb.1.<ms>.<fbclid>`), logged as an ISO date: it is
+ * when the cookie was written, which is what tells a stale click id from a
+ * fresh one. Value and quantity are the order's own figures, not personal.
+ */
+export function describeMetaSend(
+  pixelId: string,
+  payload: ReturnType<typeof buildMetaPayload>,
+  response: Record<string, unknown> | null,
+  error?: unknown,
+): string {
+  const row = payload.data[0];
+  const user = (row?.user_data ?? {}) as Record<string, unknown>;
+  const custom = ((row as { custom_data?: Record<string, unknown> })?.custom_data ?? {});
+  const has = (key: string) => (user[key] ? "y" : "n");
+
+  let fbcAt = "-";
+  if (typeof user.fbc === "string") {
+    const ms = Number(user.fbc.split(".")[2]);
+    fbcAt = Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : "unreadable";
+  }
+
+  const keys = ["ph", "fn", "ln", "ct", "st", "fbp", "client_ip_address", "client_user_agent"]
+    .map((k) => `${k.replace("client_ip_address", "ip").replace("client_user_agent", "ua")}=${has(k)}`)
+    .join(" ");
+
+  const answer = error
+    ? `failed: ${String(error instanceof Error ? error.message : error).slice(0, 200)}`
+    : `events_received=${response?.events_received ?? "?"} fbtrace_id=${response?.fbtrace_id ?? "?"}` +
+      (Array.isArray(response?.messages) && response!.messages.length
+        ? ` messages=${JSON.stringify(response!.messages).slice(0, 200)}`
+        : "");
+
+  return (
+    `[tracking] meta ${pixelId} ${row?.event_name} ${row?.event_id} ` +
+    `fbc=${has("fbc")} fbc_at=${fbcAt} ${keys} ` +
+    `value=${custom.value ?? "-"} num_items=${custom.num_items ?? "-"}` +
+    `${payload.test_event_code ? " test=y" : ""} -> ${answer}`
+  );
+}
+
+/** Which events get the CAPI.2 line. Purchase only: it is the one a campaign
+ * optimises on, and one line per order keeps the log readable. */
+const LOGGED_EVENTS = new Set(["Purchase"]);
+
 /** One send, caught by the dispatcher — a tracking failure never surfaces. */
 export async function sendMetaEvent(
   destination: TrackingDestination,
   event: ServerTrackingEvent,
 ): Promise<void> {
   if (!destination.serverToken) return; // browser-pixel-only configuration
-  await postMetaEvents(
-    destination.publicId,
-    destination.serverToken,
-    buildMetaPayload(event, destination.testCode),
-  );
+  const payload = buildMetaPayload(event, destination.testCode);
+  const logged = LOGGED_EVENTS.has(String(event.name));
+  try {
+    const response = await postMetaEvents(destination.publicId, destination.serverToken, payload);
+    if (logged) console.info(describeMetaSend(destination.publicId, payload, response));
+  } catch (error) {
+    // Logged here WITH the match keys, then rethrown so the dispatcher's own
+    // per-destination failure line still names the integration.
+    if (logged) console.warn(describeMetaSend(destination.publicId, payload, null, error));
+    throw error;
+  }
 }

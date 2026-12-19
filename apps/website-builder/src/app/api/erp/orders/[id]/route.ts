@@ -5,6 +5,7 @@ import { loadOwnedOrder } from "@/lib/erp/guard";
 import { seesWholeBook } from "@/lib/erp/scope";
 import { buildPatch, updateOrder, ORDER_LIST_SELECT } from "@/lib/erp/orders";
 import { onOrderConfirmed, onOrderCancelled } from "@/lib/erp/confirm";
+import { abandonedPurchaseOnConfirm, sendAbandonedPurchase } from "@/lib/erp/abandoned-purchase";
 import { bookShipment } from "@/lib/erp/shipments";
 import { readSettings } from "@/lib/erp/settings";
 import { toJson } from "@/lib/erp/serialize";
@@ -88,6 +89,10 @@ export const PATCH = tenantRoute<Params>("erp:orders:write", async ({ db, req, s
   // door is used less. See confirm.ts.
   if (patch.data.status === "confirmed" && order.status !== "confirmed") {
     const confirmed = await onOrderConfirmed(db, tenantId, params.id, await readSettings(db), session.user.id);
+    // CAPI.3 — a confirmed abandoned cart owes Meta the Purchase nobody sent.
+    // Decided here, sent once the confirmation has committed.
+    const purchase = await abandonedPurchaseOnConfirm(db, params.id);
+    if (purchase) afterCommit(async () => sendAbandonedPurchase(tenantId, purchase));
     // Outside the transaction, for the reason in confirm.ts: this door reaches
     // the same carrier the other one does, and a booking that shared this
     // transaction would let a slow carrier roll the status change back.

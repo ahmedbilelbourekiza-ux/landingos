@@ -827,6 +827,14 @@ model DraftOrder {
   convertedOrderId String?
   convertedAt      DateTime?
 
+  // CAPI.3 — what the visitor's browser said at capture time ({ fbc, fbp, ip,
+  // userAgent }), kept so that when the call-centre CONFIRMS this abandoned
+  // cart the Purchase sent to Meta can carry the same click id and browser id
+  // the ad click left. Without it a confirmed abandoned order reaches Meta
+  // with a phone number only and cannot be tied to the ad that produced it.
+  // Null on drafts captured before it existed. See `lib/erp/abandoned-purchase.ts`.
+  trackingContext Json?
+
   landingPage LandingPage @relation(fields: [landingPageId], references: [id], onDelete: Cascade)
 
   // The ERP's operational record for this lead, when the tenant holds the ERP

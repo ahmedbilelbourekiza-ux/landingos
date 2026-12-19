@@ -385,6 +385,8 @@ model DraftOrder {
   notifiedAt       DateTime?
   convertedOrderId String?
   convertedAt      DateTime?
+  // CAPI.3 — see packages/db builder.prisma.
+  trackingContext  Json?
 
   landingPage      LandingPage @relation(fields: [landingPageId], references: [id], onDelete: Cascade)
 

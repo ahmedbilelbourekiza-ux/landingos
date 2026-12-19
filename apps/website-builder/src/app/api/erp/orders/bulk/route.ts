@@ -7,6 +7,7 @@ import { mayTouchOrder, seesWholeBook } from "@/lib/erp/scope";
 import { ORDER_STATUSES, CLASSIFICATIONS, BULK_BOOK_LIMIT, updateOrder } from "@/lib/erp/orders";
 import { bookShipment } from "@/lib/erp/shipments";
 import { assignFollowupAgent } from "@/lib/erp/assign";
+import { abandonedPurchaseOnConfirm, sendAbandonedPurchase } from "@/lib/erp/abandoned-purchase";
 
 export const dynamic = "force-dynamic";
 
@@ -169,6 +170,12 @@ export const POST = tenantRoute("erp:orders:write", async ({ db, req, session, a
         results.push({ id, ok: true });
       } else if (action === "status") {
         await updateOrder(db, tenantId, id, { status: value! });
+        // CAPI.3 — a bulk confirm is the third door into "confirmed"; an
+        // abandoned cart confirmed from here owes Meta the same Purchase.
+        if (value === "confirmed" && order.status !== "confirmed") {
+          const purchase = await abandonedPurchaseOnConfirm(db, id);
+          if (purchase) afterCommit(async () => sendAbandonedPurchase(tenantId, purchase));
+        }
         results.push({ id, ok: true });
       } else if (action === "assign") {
         await updateOrder(db, tenantId, id, { agentUserId: value || null });
