@@ -162,3 +162,25 @@ describe('BS.7 label look', () => {
     });
   });
 });
+
+describe('BS.8 fashion look', () => {
+  test('keeps its look and its wide logo', () => {
+    const site = parseBrandSite({ style: 'fashion', wordmark: '/uploads/t/w.png' });
+    assert.equal(site!.style, 'fashion');
+    assert.equal(site!.wordmark, '/uploads/t/w.png');
+  });
+
+  test('a broken wide logo drops itself, not the site; the write path refuses it', () => {
+    const site = parseBrandSite({ style: 'fashion', wordmark: 'javascript:alert(1)', heroTitle: 'x' });
+    assert.equal(site!.style, 'fashion');
+    assert.equal(site!.wordmark, undefined);
+    assert.equal(site!.heroTitle, 'x');
+    assert.equal(BrandSiteSchema.safeParse({ wordmark: 'javascript:alert(1)' }).success, false);
+  });
+
+  test('its product pages are neutral; the other looks keep the warm paper', () => {
+    assert.equal(brandLandingTheme(parseBrandSite({ style: 'fashion' })!, 'b').card, '#FFFFFF');
+    assert.equal(brandLandingTheme(parseBrandSite({ style: 'label' })!, 'b').card, '#FFFDF7');
+    assert.equal(brandLandingTheme(parseBrandSite({})!, 'b').border, '#E2D2AE');
+  });
+});

@@ -168,9 +168,11 @@ const CardStyle = z.object({
  * sections between dark bands). `label`: the jar label itself — black, thin
  * gold frames, the lid medallion as the top, each honey's lab card in its
  * label colour. The label look draws its own backgrounds, so `background`
- * and `heroImage` apply to the classic look only.
+ * and `heroImage` do not apply to it.
+ * BS.8 — `fashion`: a clothing store — light paper, tall photos, hairlines, no
+ * ornaments, the logo full size on a dark header and footer.
  */
-export const BrandStyleSchema = z.enum(["classic", "label"]);
+export const BrandStyleSchema = z.enum(["classic", "label", "fashion"]);
 const Badges = z.array(text(40)).max(4);
 
 export const BrandSiteSchema = z.object({
@@ -178,6 +180,8 @@ export const BrandSiteSchema = z.object({
   style: BrandStyleSchema.default("classic"),
   /** BS.7 — a round medallion image (the jar's lid sticker): the top, header and footer of the label look. */
   medallion: imageUrl.optional(),
+  /** BS.8 — the logo cropped to its own edges, see-through: header and footer of the fashion look. Else the brand's logo. */
+  wordmark: imageUrl.optional(),
   /** BS.7 — up to four short marks under the top's text, as printed on the box («طبيعي 100%»…). */
   badges: Badges.default([]),
   /** Shown in the medallion when the brand has no logo image. */
@@ -236,6 +240,7 @@ export function parseBrandSite(raw: unknown): BrandSite | null {
   // BS.7 — the same for the look, its medallion and its badges.
   const style = BrandStyleSchema.safeParse(r.style);
   const medallion = imageUrl.safeParse(r.medallion);
+  const wordmark = imageUrl.safeParse(r.wordmark);
   const badges = Badges.safeParse(r.badges);
   const rest = BrandSiteSchema.safeParse({
     ...r,
@@ -245,6 +250,7 @@ export function parseBrandSite(raw: unknown): BrandSite | null {
     heroLayout: layout.success ? layout.data : undefined,
     style: style.success ? style.data : undefined,
     medallion: medallion.success ? medallion.data : undefined,
+    wordmark: wordmark.success ? wordmark.data : undefined,
     badges: badges.success ? badges.data : undefined,
   });
   if (!rest.success) {
@@ -267,6 +273,8 @@ export function parseBrandSite(raw: unknown): BrandSite | null {
  */
 export function brandLandingTheme(site: BrandSite, brandId: string): LandingThemeData {
   const t = site.theme;
+  // BS.8 — a clothing store's pages are neutral, not the gift box's warm cream.
+  const fashion = site.style === "fashion";
   return {
     id: `brand-${brandId}`,
     name: "Brand",
@@ -274,10 +282,10 @@ export function brandLandingTheme(site: BrandSite, brandId: string): LandingThem
     primaryForeground: "#FFFFFF",
     accent: t.gold,
     background: t.cream,
-    card: "#FFFDF7",
+    card: fashion ? "#FFFFFF" : "#FFFDF7",
     text: t.ink,
-    muted: "#EFE3C8",
-    border: "#E2D2AE",
+    muted: fashion ? "#F3F1EE" : "#EFE3C8",
+    border: fashion ? "#E2DFDA" : "#E2D2AE",
     cardRadius: "1rem",
     buttonRadius: "0.75rem",
     inputRadius: "0.6rem",

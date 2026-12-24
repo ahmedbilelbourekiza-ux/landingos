@@ -23,6 +23,8 @@ export const BRAND_SITE_LABEL_KEYS = [
   // BS.7 — the «label» look.
   "style", "styleClassic", "styleLabel", "styleHint", "medallion", "medallionHint", "badges", "badgesHint",
   "labMedallion", "labArt",
+  // BS.8 — the «fashion» look.
+  "styleFashion", "wordmark", "wordmarkHint",
 ] as const;
 export type BrandSiteLabels = Record<(typeof BRAND_SITE_LABEL_KEYS)[number], string>;
 

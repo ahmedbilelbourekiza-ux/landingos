@@ -12,6 +12,7 @@ import type { StorefrontBrand } from "@/lib/storefront/brand";
 import { brandCairo, brandCinzel, brandMessiri, BRAND_CAIRO_STACK } from "./font";
 import { brandPrice } from "./price";
 import { BrandHomeLabel } from "./brand-home-label";
+import { BrandHomeFashion } from "./brand-home-fashion";
 
 /* =============================================================================
  * BS.1 — a brand's home page: the brand's own website, nothing else.
@@ -676,6 +677,20 @@ export function BrandHome({
         locale={locale}
         homeHref={homeHref}
         fontClass={`${brandCairo.variable} ${brandCinzel.variable} ${brandMessiri.variable}`}
+      />
+    );
+  }
+  // BS.8 — so is the «fashion» look.
+  if (site.style === "fashion") {
+    return (
+      <BrandHomeFashion
+        brand={brand}
+        site={site}
+        products={products}
+        locale={locale}
+        homeHref={homeHref}
+        fontClass={`${brandCairo.variable} ${brandCinzel.variable} ${brandMessiri.variable}`}
+        renderLab={(section, index) => <LabBlock section={section} site={site} index={index} />}
       />
     );
   }

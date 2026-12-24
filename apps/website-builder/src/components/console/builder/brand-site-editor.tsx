@@ -263,6 +263,7 @@ export function BrandSiteEditor({
           >
             <option value="classic">{L.styleClassic}</option>
             <option value="label">{L.styleLabel}</option>
+            <option value="fashion">{L.styleFashion}</option>
           </select>
         </label>
         <p className={hint}>{L.styleHint}</p>
@@ -306,6 +307,15 @@ export function BrandSiteEditor({
           testId="brand-medallion"
         />
         <p className={hint}>{L.medallionHint}</p>
+        {/* BS.8 — the fashion look's header and footer logo. */}
+        <ImageInput
+          endpoint="/api/builder/upload"
+          value={site.wordmark ?? ""}
+          onChange={(v) => patch({ wordmark: v })}
+          s={media(L.wordmark)}
+          testId="brand-wordmark"
+        />
+        <p className={hint}>{L.wordmarkHint}</p>
         <div className="grid gap-3 sm:grid-cols-4">
           {[0, 1, 2, 3].map((i) => (
             <Text
